@@ -128,20 +128,20 @@ describe('falhas viram mensagem legível', () => {
   })
 })
 
-describe('conversão de áudio', () => {
-  it('usa o conversor quando fornecido', async () => {
+describe('o áudio vai como está', () => {
+  it('manda os bytes recebidos, sem conversão no meio', async () => {
+    // A conversão para WAV 16 kHz acontece no renderer, com o decodificador do
+    // Chromium. Um conversor AQUI significaria ffmpeg no instalador e um
+    // processo novo por ditado.
     const s = await servidorFalso(() => ({ json: { text: 'ok' } }))
     fechar = s.fechar
 
-    let recebido: Uint8Array | null = null
-    await instancia(s.port, {
-      toWav: async (webm: Uint8Array) => {
-        recebido = webm
-        return new Uint8Array([9, 9])
-      }
-    }).transcribe(AUDIO, CONTEXTO)
+    await instancia(s.port).transcribe(AUDIO, CONTEXTO)
 
-    expect(recebido).toEqual(AUDIO)
+    const corpo = s.recebidos[0] ?? ''
+    expect(corpo).toContain('filename="audio.wav"')
+    // Os quatro bytes de AUDIO, na ordem, dentro do multipart.
+    expect(corpo).toContain(String.fromCharCode(1, 2, 3, 4))
   })
 })
 

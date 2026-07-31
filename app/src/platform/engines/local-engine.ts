@@ -52,8 +52,6 @@ export interface LocalEngineOptions {
   /** Injetável para o teste apontar para um servidor falso. */
   readonly fetchImpl?: typeof fetch
   readonly timeoutMs?: number
-  /** Converte o webm do navegador em WAV 16 kHz mono. */
-  readonly toWav?: (webm: Uint8Array) => Promise<Uint8Array>
 }
 
 export function createLocalEngine(options: LocalEngineOptions = {}): EngineDefinition {
@@ -63,10 +61,13 @@ export function createLocalEngine(options: LocalEngineOptions = {}): EngineDefin
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
   async function transcribe(audio: Uint8Array, context: TranscribeContext): Promise<TranscriptionResult> {
-    const payload = options.toWav === undefined ? audio : await options.toWav(audio)
-
+    // O áudio JÁ chega como WAV 16 kHz mono. Quem converte é o renderer, com o
+    // decodificador do Chromium — ver `renderer/src/audio/to-wav.ts`. Não há
+    // conversão aqui de propósito: o processo main não tem decodificador de
+    // webm, e trazer um ffmpeg só para isso custaria dezenas de MB no
+    // instalador e um processo novo a cada ditado.
     const form = new FormData()
-    form.append('file', new Blob([payload as BlobPart]), 'audio.wav')
+    form.append('file', new Blob([audio as BlobPart]), 'audio.wav')
     // `verbose_json` é o que traz `segments`. Sem ele só vem `.text`, e volta o
     // problema da palavra quebrada no meio.
     form.append('response_format', 'verbose_json')

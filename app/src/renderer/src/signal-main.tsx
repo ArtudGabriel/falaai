@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Signal, type SignalPhase } from './components/signal'
+import { webmToWav } from './audio/to-wav'
 import './styles/tokens.css'
 
 // A janela do sinal. É ela que segura o microfone.
@@ -13,7 +14,7 @@ import './styles/tokens.css'
 // de teclado quem descobre que o ditado acabou é o main, e sem avisar daqui o
 // gravador ficaria ligado para sempre.
 
-/** Codec da gravação. O `whisper.cpp` recebe isto convertido por ffmpeg. */
+/** Codec da gravação. Vira WAV 16 kHz mono antes de sair daqui. */
 const MIME_PREFERIDO = 'audio/webm;codecs=opus'
 
 interface Captura {
@@ -27,8 +28,9 @@ function escolherMime(): string | undefined {
   if (typeof MediaRecorder === 'undefined') return undefined
   if (MediaRecorder.isTypeSupported(MIME_PREFERIDO)) return MIME_PREFERIDO
   if (MediaRecorder.isTypeSupported('audio/webm')) return 'audio/webm'
-  // Deixar o navegador escolher é melhor que recusar a gravar: o áudio ainda
-  // passa pelo ffmpeg antes de chegar no motor.
+  // Deixar o navegador escolher é melhor que recusar a gravar: seja qual for o
+  // contêiner, o `decodeAudioData` do Chromium abre e a conversão para WAV é a
+  // mesma.
   return undefined
 }
 
@@ -109,10 +111,22 @@ function SignalApp(): JSX.Element {
       if (!enviarAoParar.current) return
       enviarAoParar.current = false
       const blob = new Blob(pedacos, mime === undefined ? {} : { type: mime })
-      // Blob vazio significa que não houve som nenhum. Mandar assim mesmo é o
-      // certo: quem decide que silêncio é sucesso é o serviço de transcrição, e
-      // engolir aqui esconderia dele um caso que ele trata.
-      void blob.arrayBuffer().then((buffer) => window.fala.signal.sendAudio(buffer))
+
+      // A conversão para WAV 16 kHz acontece AQUI e não no main: o decodificador
+      // de webm e o reamostrador são do Chromium, e o processo main não os tem.
+      // É o que dispensa um ffmpeg de dezenas de MB no instalador.
+      //
+      // Blob vazio segue adiante de propósito: quem decide que silêncio é
+      // sucesso é o serviço de transcrição, e engolir aqui esconderia dele um
+      // caso que ele já trata.
+      void blob.arrayBuffer()
+        .then((buffer) => webmToWav(buffer))
+        .then((wav) => window.fala.signal.sendAudio(wav))
+        .catch(() => {
+          // Áudio que não decodifica é ditado perdido, e o main precisa saber
+          // para tirar a janela da tela em vez de esperar um áudio que nunca vem.
+          window.fala.signal.cancel()
+        })
     })
 
     recorder.start()

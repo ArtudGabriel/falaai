@@ -1,7 +1,8 @@
 import { app, clipboard, ipcMain, Notification, safeStorage } from 'electron'
 import { spawn } from 'node:child_process'
-import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { accessSync, constants, createWriteStream, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { dirname, join } from 'node:path'
 
 import { openDatabase } from '../data/open-database'
 import { createDictationRepository } from '../data/dictation-repository'
@@ -16,6 +17,8 @@ import { createTranscriptionService } from '../core/engines/transcription-servic
 import { registerEngines } from '../platform/engines/register-engines'
 import { configPath, databasePath } from '../platform/paths'
 import { createCredentialStore } from '../platform/credential-store'
+import { BACKEND_ORDER } from '../platform/whisper-server'
+import { anyWhisperBackend, whisperBinaryPath } from '../platform/whisper-path'
 import { ensureModel } from '../platform/model-download'
 import { modelDir } from '../platform/paths'
 import { helperPath, hotkeyArgs } from '../platform/helper-path'
@@ -28,6 +31,7 @@ import { createPanelWindowController } from './windows/panel-window'
 import { createTray } from './tray'
 import { createDictationController } from './dictation-controller'
 import { createSetupService, MODEL_URL } from './setup-service'
+import { createWhisperLifecycle } from './whisper-lifecycle'
 import { registerHandlers, registerSignalHandlers, DEFAULT_SETTINGS } from './ipc/register-handlers'
 import { SETUP_STATUS_CHANNEL, type AppSettings } from '../shared/ipc-contract'
 
@@ -190,10 +194,18 @@ app.whenReady().then(() => {
   // app abre, aceita o atalho e não transcreve nada.
   const MODEL_FILE = join(modelDir(), 'ggml-large-v3-turbo.bin')
 
+  let whisperPronto: () => void = () => {}
+
   const setup = createSetupService({
     modelExists: () => existsSync(MODEL_FILE),
     now: () => Date.now(),
-    emit: (status) => panelWindow.send(SETUP_STATUS_CHANNEL, status),
+    emit: (status) => {
+      panelWindow.send(SETUP_STATUS_CHANNEL, status)
+      // O download acabou: o servidor local pode subir agora. Sem isto ele só
+      // subiria na próxima abertura do app, e quem acabou de esperar 1,6 GB
+      // levaria "não consegui transcrever" no primeiro ditado.
+      if (status.phase === 'ready') whisperPronto()
+    },
     download: ({ onProgress, signal }) =>
       ensureModel(
         {
@@ -218,6 +230,84 @@ app.whenReady().then(() => {
         { url: MODEL_URL, targetPath: MODEL_FILE, directory: modelDir(), onProgress, signal }
       ).then(() => {})
   })
+
+  const whisperPathOptions = {
+    packaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    // Um nível acima de app/, igual ao helper: é onde mora resources/.
+    projectRoot: join(app.getAppPath(), '..')
+  }
+
+  const whisper = createWhisperLifecycle({
+    whisper: {
+      binaryFor: (backend) => whisperBinaryPath(backend, whisperPathOptions),
+      exists: existsSync,
+      modelReadable: () => {
+        // Existir não basta: um arquivo que o antivírus travou ou que sobrou de
+        // um download interrompido está lá e não abre. Descobrir isso agora dá
+        // uma mensagem certa; descobrir no spawn dá "morreu ao subir".
+        try {
+          accessSync(MODEL_FILE, constants.R_OK)
+          return true
+        } catch {
+          return false
+        }
+      },
+      portFree: (port) => new Promise<boolean>((resolve) => {
+        const teste = createServer()
+        teste.once('error', () => resolve(false))
+        teste.once('listening', () => teste.close(() => resolve(true)))
+        teste.listen(port, '127.0.0.1')
+      }),
+      spawn: (binario, args, opcoes) => spawn(binario, [...args], {
+        ...opcoes,
+        stdio: [...opcoes.stdio],
+        // O servidor carrega as DLLs ao lado do executável. Sem o cwd certo,
+        // `ggml-cpu-*.dll` não é encontrada e o processo morre sem dizer o quê.
+        cwd: dirname(binario)
+      }),
+      ping: async (port) => {
+        try {
+          // 404 é resposta: significa que há um servidor HTTP de pé. O que
+          // interessa é responder, não o código.
+          await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(2000) })
+          return true
+        } catch {
+          return false
+        }
+      },
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      now: () => Date.now()
+    },
+    options: () => ({
+      modelPath: MODEL_FILE,
+      language: settings.getString('language', DEFAULT_SETTINGS.language),
+      // O vocabulário é lido A CADA subida: um termo cadastrado depois do boot
+      // passaria a valer só no próximo reinício se fosse capturado uma vez.
+      prompt: vocabulary.activeTerms().map((t) => t.term).join(', ')
+    }),
+    modelReady: () => existsSync(MODEL_FILE),
+    hasBackend: () => anyWhisperBackend(BACKEND_ORDER, whisperPathOptions),
+    onState: (estado) => {
+      if (estado.kind === 'failed') {
+        tray.setHealthy(false)
+        new Notification({
+          title: 'A transcrição no seu computador não está disponível',
+          body: estado.reason
+        }).show()
+      }
+    },
+    schedule: (fn, ms) => {
+      const id = setTimeout(fn, ms)
+      return () => clearTimeout(id)
+    }
+  })
+
+  // Sem `await`: carregar 1,6 GB leva dezenas de segundos e o app precisa estar
+  // utilizável antes disso — a bandeja, as Preferências e o motor remoto não
+  // dependem do servidor local.
+  whisperPronto = () => { void whisper.start() }
+  void whisper.start()
 
   // Sem o modelo, a tela precisa aparecer sozinha: quem acabou de instalar não
   // sabe que existe um ícone na bandeja para clicar.
@@ -267,6 +357,9 @@ app.whenReady().then(() => {
   }
 
   app.on('before-quit', () => {
+    // ANTES do resto: um whisper-server órfão segura a porta e 1,6 GB de
+    // memória depois de o app fechar, e só some no reinício da máquina.
+    whisper.stop()
     tray.destroy()
     signalWindow.destroy()
     db.close()

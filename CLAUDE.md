@@ -130,8 +130,10 @@ testar o núcleo inteiro sem Electron e o que deixaria a fundação trocável.
 
 - **Google Gemini Live** — WebSocket `bidiGenerateContent`, transcrição em tempo real.
   BYOK: a chave é do usuário, guardada com `safeStorage` (DPAPI).
-- **whisper.cpp** — binário local, servidor HTTP. Fallback Vulkan → BLAS → CPU.
-- **ffmpeg** — conversão webm → wav 16kHz mono.
+- **whisper.cpp** — binário local, servidor HTTP em `127.0.0.1:8971`. Fallback
+  Vulkan → BLAS → CPU. Buscar os binários: `npm run whisper` (não são versionados).
+- **ffmpeg — NÃO usamos.** A conversão webm → WAV 16 kHz mono acontece no renderer,
+  com o `decodeAudioData` do Chromium. Ver a seção abaixo.
 
 ---
 
@@ -160,6 +162,28 @@ testar o núcleo inteiro sem Electron e o que deixaria a fundação trocável.
 
 ---
 
+## Sem ffmpeg
+
+O `MediaRecorder` entrega webm/opus e o whisper.cpp quer WAV 16 kHz mono. O caminho
+óbvio seria o ffmpeg, e ele custa: dezenas de MB no instalador, um processo novo a
+cada ditado, e um arquivo temporário com o áudio da pessoa no disco.
+
+`decodeAudioData` **reamostra para a taxa do contexto**. Criando um
+`OfflineAudioContext` a 16 kHz, a decodificação e a reamostragem saem juntas, no mesmo
+código nativo que o ffmpeg usaria. O que sobra é montar 44 bytes de cabeçalho WAV —
+`renderer/src/audio/wav.ts`, função pura e testada byte a byte.
+
+Consequência de arquitetura: o áudio que chega ao `main` **já é WAV**. Não há
+conversão em `local-engine.ts`, de propósito.
+
+Duas armadilhas travadas por teste:
+
+- **A escala de 16 bits é diferente para cada lado.** O inteiro com sinal vai de
+  -32768 a +32767; multiplicar tudo por 32768 estoura o positivo e o pico vira um
+  estalo. Positivo usa `0x7fff`, negativo `0x8000`.
+- **Todo campo numérico do WAV é little-endian.** Um `byteRate` errado faz o áudio
+  ser lido em velocidade errada, e o whisper transcreve outra coisa sem erro nenhum.
+
 ## Sem módulo nativo
 
 O banco usa **`node:sqlite`**, que faz parte da plataforma no Node 24 — a versão que
@@ -186,6 +210,7 @@ subida.
 | `npm run pack:win` | empacota sem instalador (`dist/win-unpacked/`) |
 | `npm run build:win` | `verify` + build + instalador NSIS em `dist/` |
 | `npm run icons` | regera `resources/*.ico` (precisa de Python com Pillow) |
+| `npm run whisper` | baixa os binários do whisper.cpp para `resources/whisper/` |
 
 Três coisas que não dão erro quando quebram:
 
@@ -216,19 +241,31 @@ Fala.AI vive de mandar `Ctrl+V` para a janela de outro programa.
 | 4 | Camada Electron | ✔ |
 | 5a | Cofre de credenciais, helper C#, colagem | ✔ |
 | 5b | Empacotamento (esbuild + vite + NSIS) e primeira execução | ✔ |
+| 5c | Transcrição local funcionando ponta a ponta | ✔ |
 
 Antes dela vieram: núcleo em TypeScript, camada de dados (7 tabelas), contrato de
 IPC e janela de Preferências.
 
-### O que ainda falta para transcrever de verdade
+### O servidor local
 
-O app **instala e abre**, mas ainda não transcreve: `platform/whisper-server.ts` está
-escrito e testado e **não está ligado no `main`**, e os binários do whisper.cpp não
-estão no disco. O `electron-builder.yml` já reserva o lugar deles
-(`resources/whisper/`) e a ausência não quebra o build.
+`main/whisper-lifecycle.ts` sobe o `whisper-server` no boot e o vigia. Três decisões:
 
-Ordem sugerida: baixar os binários → ligar o ciclo de vida do servidor no `main` →
-converter webm para wav 16 kHz com ffmpeg antes de mandar ao motor.
+- **Sobe no boot, não no primeiro ditado.** Carregar o modelo leva dezenas de segundos,
+  e o primeiro ditado é justamente quando a pessoa decide se o app funciona.
+- **A vigilância é por ping a cada 30 s, não por evento de saída.** Processo que morre
+  é fácil de ver; o caso que dói é o outro — continua vivo e para de responder. O ping
+  vê os dois.
+- **Espera crescente entre tentativas: 2 s, 10 s, 30 s, 60 s, e desiste.** Cada
+  tentativa recarrega 1,6 GB do disco; insistir de 250 em 250 ms travaria a máquina.
+  Desistir é o que impede um problema de configuração de se disfarçar de lentidão.
+
+**BLAS vale os 49 MB de `libopenblas.dll`** — medido em 6 inferências por backend na
+mesma máquina: mediana 2061 ms contra 2564 ms do CPU puro (19,6% mais rápido), e muito
+mais estável (2000–2236 ms contra 2245–3120 ms).
+
+**Não há build Vulkan oficial para Windows.** O slot continua primeiro no
+`BACKEND_ORDER` porque `availableBackends` filtra pelo que existe no disco — quem
+compilar o seu ganha a preferência sem tocar em código.
 
 ---
 

@@ -18,7 +18,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check:boundaries": "node scripts/check-boundaries.mjs",
-    "verify": "npm run typecheck && npm run check:boundaries && npm run test"
+    "verify": "npm run typecheck && npm run check:boundaries && npm run test",
+    "whisper": "node scripts/fetch-whisper.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
