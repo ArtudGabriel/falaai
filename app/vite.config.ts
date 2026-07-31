@@ -28,6 +28,17 @@ export default defineConfig({
     // O renderer roda num Chromium que nós escolhemos. Não há navegador antigo
     // para atender, então nada de transpilar para trás nem de polyfill.
     target: 'chrome130',
+
+    // NÃO EMBUTIR NADA COMO data: URL.
+    //
+    // O padrão do vite embute recurso menor que 4 kB, e o `pcm-worklet.js` cai
+    // nisso. O `audioWorklet.addModule()` de uma `data:` URL é BARRADO pelo
+    // `script-src 'self'` do CSP das janelas — e o sintoma é o microfone não
+    // gravar nada, sem erro visível para quem está usando.
+    //
+    // Zero em vez de uma exceção só para o worklet porque o projeto não tem
+    // imagem pequena nenhuma para ganhar com o embutimento.
+    assetsInlineLimit: 0,
     sourcemap: true,
     rollupOptions: {
       input: {

@@ -171,19 +171,36 @@ testar o núcleo inteiro sem Electron e o que deixaria a fundação trocável.
 
 ---
 
-## Sem ffmpeg
+## Sem ffmpeg e sem MediaRecorder
 
-O `MediaRecorder` entrega webm/opus e o whisper.cpp quer WAV 16 kHz mono. O caminho
-óbvio seria o ffmpeg, e ele custa: dezenas de MB no instalador, um processo novo a
-cada ditado, e um arquivo temporário com o áudio da pessoa no disco.
+O whisper.cpp quer WAV 16 kHz mono. O caminho óbvio seria gravar com o
+`MediaRecorder` e converter com ffmpeg — e isso custa dezenas de MB no instalador, um
+processo novo a cada ditado, e um arquivo temporário com o áudio da pessoa no disco.
 
-`decodeAudioData` **reamostra para a taxa do contexto**. Criando um
-`OfflineAudioContext` a 16 kHz, a decodificação e a reamostragem saem juntas, no mesmo
-código nativo que o ffmpeg usaria. O que sobra é montar 44 bytes de cabeçalho WAV —
-`renderer/src/audio/wav.ts`, função pura e testada byte a byte.
+**`new AudioContext({ sampleRate: 16000 })`** faz o Chromium reamostrar a entrada do
+microfone para a taxa certa na origem, com o mesmo código nativo que o ffmpeg usaria.
+Um `AudioWorklet` entrega os quadros já prontos e o resto é montar 44 bytes de
+cabeçalho WAV. Capturar, juntar, empacotar — sem codificar e decodificar no meio.
+
+**O webm foi descartado também porque não se fatia:** o segundo pedaço em diante não
+tem cabeçalho e não decodifica sozinho. Uma reunião de 40 minutos viraria um arquivo
+único de mais de 100 MB com o texto aparecendo só no fim. PCM cru se corta em qualquer
+ponto.
 
 Consequência de arquitetura: o áudio que chega ao `main` **já é WAV**. Não há
 conversão em `local-engine.ts`, de propósito.
+
+Três coisas travadas por medição:
+
+- **`assetsInlineLimit: 0` no vite.** O padrão embute recurso menor que 4 kB, e o
+  worklet cai nisso. `audioWorklet.addModule()` de uma `data:` URL é BARRADO pelo
+  `script-src 'self'` do CSP — e o sintoma é o microfone não gravar nada, sem erro
+  visível.
+- **O worklet nunca aloca em `process()`.** Ele roda numa thread de tempo real, 128
+  vezes por segundo; um `new` ali acorda o coletor de lixo dentro do caminho de áudio
+  e o sintoma é estalo na gravação.
+- **O nó do worklet não é conectado ao destino.** Conectá-lo tocaria a voz da pessoa
+  de volta nos alto-falantes. Um `AudioWorkletNode` roda sem saída conectada.
 
 Duas armadilhas travadas por teste:
 
