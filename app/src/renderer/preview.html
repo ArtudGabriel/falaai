@@ -1,0 +1,165 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Fala.AI — prova do sinal</title>
+<link rel="stylesheet" href="./src/styles/tokens.css">
+<link rel="stylesheet" href="./src/components/signal.css">
+<style>
+  body { padding: 32px; font-family: var(--font); }
+  h1 { font-size: var(--text-20); font-weight: 600; margin: 0 0 4px; letter-spacing: -0.02em; }
+  p.sub { color: var(--muted); font-size: var(--text-13); margin: 0 0 28px; max-width: 68ch; }
+  h2 { font-size: var(--text-15); font-weight: 600; margin: 28px 0 10px; }
+  .grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .palco { border-radius: var(--radius-group); padding: 14px; position: relative; }
+  .palco .rotulo { font-family: var(--font-mono); font-size: var(--text-11); opacity: .75; margin-bottom: 8px; }
+  .janela { position: relative; width: 214px; height: 40px; margin: 0 auto; }
+  .janela.alta { height: 96px; }
+  /* fundos que simulam o app hospedeiro */
+  .word    { background:#ffffff; color:#151e26; box-shadow: inset 0 0 0 1px #d7dde3; }
+  .win11   { background:#f3f3f3; color:#151e26; box-shadow: inset 0 0 0 1px #d7dde3; }
+  .vscode  { background:#1e1e1e; color:#eff2f5; }
+  .preto   { background:#000000; color:#eff2f5; }
+</style>
+
+<h1>Fala.AI — o sinal sobre o app hospedeiro</h1>
+<p class="sub">
+  A janela do sinal é transparente e desenha por cima de qualquer aplicativo. Esta página
+  põe o mesmo desenho sobre os quatro fundos que ele encontra de verdade. A cor é fixa
+  (<code>#2580c1</code>) porque o componente não tem como saber o fundo.
+</p>
+
+<h2>Gravando — sem container, sem palavra</h2>
+<div class="grade">
+  <div class="palco word"><div class="rotulo">#ffffff — Word, Chrome · 4.25:1</div>
+    <div class="janela"><div class="signal" data-visible="true"><div class="signal-wave">
+      <div class="signal-actions"><button class="signal-btn">✕</button></div>
+      <div class="trace"><canvas data-onda style="display:block;width:100%;height:100%"></canvas></div>
+      <div class="signal-actions"><button class="signal-btn">✓</button></div>
+    </div></div></div>
+  </div>
+  <div class="palco win11"><div class="rotulo">#f3f3f3 — cinza Windows 11 · 3.83:1</div>
+    <div class="janela"><div class="signal" data-visible="true"><div class="signal-wave">
+      <div class="signal-actions"><button class="signal-btn">✕</button></div>
+      <div class="trace"><canvas data-onda style="display:block;width:100%;height:100%"></canvas></div>
+      <div class="signal-actions"><button class="signal-btn">✓</button></div>
+    </div></div></div>
+  </div>
+  <div class="palco vscode"><div class="rotulo">#1e1e1e — editor escuro · 3.92:1</div>
+    <div class="janela"><div class="signal" data-visible="true"><div class="signal-wave">
+      <div class="signal-actions"><button class="signal-btn">✕</button></div>
+      <div class="trace"><canvas data-onda style="display:block;width:100%;height:100%"></canvas></div>
+      <div class="signal-actions"><button class="signal-btn">✓</button></div>
+    </div></div></div>
+  </div>
+  <div class="palco preto"><div class="rotulo">#000000 — tela cheia · 4.94:1</div>
+    <div class="janela"><div class="signal" data-visible="true"><div class="signal-wave">
+      <div class="signal-actions"><button class="signal-btn">✕</button></div>
+      <div class="trace"><canvas data-onda style="display:block;width:100%;height:100%"></canvas></div>
+      <div class="signal-actions"><button class="signal-btn">✓</button></div>
+    </div></div></div>
+  </div>
+</div>
+
+<h2>Silêncio — a linha é reta, que é a informação correta</h2>
+<div class="grade">
+  <div class="palco word"><div class="rotulo">sem voz</div>
+    <div class="janela"><div class="signal" data-visible="true"><div class="signal-wave">
+      <div class="signal-actions"><button class="signal-btn">✕</button></div>
+      <div class="trace"><canvas data-onda data-mudo style="display:block;width:100%;height:100%"></canvas></div>
+      <div class="signal-actions"><button class="signal-btn">✓</button></div>
+    </div></div></div>
+  </div>
+  <div class="palco vscode"><div class="rotulo">sem voz</div>
+    <div class="janela"><div class="signal" data-visible="true"><div class="signal-wave">
+      <div class="signal-actions"><button class="signal-btn">✕</button></div>
+      <div class="trace"><canvas data-onda data-mudo style="display:block;width:100%;height:100%"></canvas></div>
+      <div class="signal-actions"><button class="signal-btn">✓</button></div>
+    </div></div></div>
+  </div>
+</div>
+
+<h2>Estados com palavra — aí sim uma superfície, porque texto precisa de fundo</h2>
+<div class="grade">
+  <div class="palco word"><div class="rotulo">falha</div>
+    <div class="janela"><div class="signal" data-visible="true">
+      <div class="signal-card" data-tone="danger">
+        <div class="signal-text" data-tone="danger">
+          <div class="title">Não transcrevi. O áudio foi guardado.</div>
+          <div class="reason">Cota diária do Google esgotada</div>
+        </div>
+        <button class="signal-button">Fechar</button>
+      </div>
+    </div></div>
+  </div>
+  <div class="palco word"><div class="rotulo">cancelado</div>
+    <div class="janela"><div class="signal" data-visible="true">
+      <div class="signal-card">
+        <div class="signal-text"><div class="title">Ditado descartado</div></div>
+        <button class="signal-button">Desfazer</button>
+      </div>
+    </div></div>
+  </div>
+  <div class="palco word" style="grid-column: span 2"><div class="rotulo">não pôde colar — único estado alto</div>
+    <div class="janela alta"><div class="signal" data-visible="true">
+      <div class="signal-result">
+        <div class="body">Rodei o deploy em produção e o Supabase respondeu certo dessa vez.</div>
+        <div class="footer">
+          <span class="hint">Clique no campo de destino e cole</span>
+          <div style="display:flex; gap:var(--space-1)">
+            <button class="signal-button">Dispensar</button>
+            <button class="signal-button" data-primary="true">Copiar</button>
+          </div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+</div>
+
+<script type="module">
+// Mesma matemática do Onda.jsx, com uma fonte de amplitude sintética (não há
+// microfone numa página de prova). O que está sendo verificado aqui é a FORMA e
+// o CONTRASTE, não a captação.
+const COR = '#2580c1'
+const PONTOS = 48
+
+for (const canvas of document.querySelectorAll('[data-onda]')) {
+  const mudo = canvas.hasAttribute('data-mudo')
+  const ctx = canvas.getContext('2d')
+  const suave = new Float32Array(PONTOS)
+  let fase = Math.random()
+
+  function quadro() {
+    const dpr = devicePixelRatio || 1
+    const W = canvas.width = Math.round(canvas.clientWidth * dpr)
+    const H = canvas.height = Math.round(canvas.clientHeight * dpr)
+    if (!W || !H) return requestAnimationFrame(quadro)
+    const meio = H / 2, altura = H * 0.36
+
+    for (let i = 0; i < PONTOS; i++) {
+      const alvo = mudo ? 0
+        : Math.abs(Math.sin(fase * 6.2 + i * 0.35)) * (0.35 + 0.5 * Math.abs(Math.sin(fase * 2.1)))
+      suave[i] += (alvo - suave[i]) * 0.35
+    }
+
+    ctx.clearRect(0, 0, W, H)
+    ctx.strokeStyle = COR
+    ctx.lineWidth = 2 * dpr
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'
+    ctx.beginPath()
+    for (let i = 0; i < PONTOS; i++) {
+      const t = i / (PONTOS - 1)
+      const env = Math.sin(Math.PI * t)
+      let d = suave[i] * altura * env
+      if (i % 2) d = -d
+      const x = t * W, y = meio + d
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)
+    }
+    ctx.stroke()
+    fase = (fase + 0.008) % 1
+    requestAnimationFrame(quadro)
+  }
+  quadro()
+  // primeiro quadro sincrono: se a aba nao estiver compondo, rAF nunca dispara
+  // e a prova sairia em branco sem nenhum erro no console.
+  setTimeout(quadro, 0)
+}
+</script>

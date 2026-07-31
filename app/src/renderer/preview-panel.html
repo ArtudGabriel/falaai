@@ -1,0 +1,186 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Fala.AI — prova do painel</title>
+<link rel="stylesheet" href="./src/styles/tokens.css">
+<link rel="stylesheet" href="./src/components/panel.css">
+<style>
+  body { padding: 0; }
+  .prova { max-width: 1100px; margin: 0 auto; padding: 24px; }
+  .prova h2 { font-size: var(--text-15); font-weight: 600; margin: 28px 0 8px; }
+  .prova p.nota { color: var(--muted); font-size: var(--text-12); margin: 0 0 12px; max-width: 68ch; }
+  .moldura { border: 1px solid var(--divider); border-radius: var(--radius-group); overflow: hidden; }
+  .moldura .panel { height: 460px; }
+</style>
+
+<div class="prova">
+<h2>Painel completo — seção Histórico</h2>
+<p class="nota">Barra de título nativa (não desenhada aqui). Linhas com divisória, não cards empilhados.</p>
+
+<div class="moldura">
+<div class="panel">
+  <nav class="panel-sidebar">
+    <div class="panel-brand">
+      <svg width="22" height="16" viewBox="0 0 22 16" fill="none" aria-hidden="true">
+        <path d="M1 8 C3 8, 3.5 3, 5.5 3 S8 13, 10 13 S12.5 2, 14.5 2 S17 10, 19 10 C20 10, 20.5 8, 21 8"
+              stroke="var(--brand)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="name">Fala.AI</span>
+    </div>
+    <button class="nav-item" aria-current="page">Histórico</button>
+    <button class="nav-item">Vocabulário</button>
+    <button class="nav-item">Transcrição</button>
+    <button class="nav-item">Atalhos</button>
+  </nav>
+  <main class="panel-content"><div class="panel-inner">
+    <div class="panel-header">
+      <h1 class="panel-title">Histórico</h1>
+      <input class="field search" type="search" placeholder="Buscar no que você ditou…">
+    </div>
+    <p class="panel-lede">42 ditados · 3.180 palavras · 132 palavras por minuto</p>
+
+    <h2 class="day-heading">Hoje</h2>
+    <div class="group">
+      <div class="row" data-align="top">
+        <span class="time">14:32</span>
+        <p class="dictation-text">Rodei o deploy em produção e o Supabase respondeu certo dessa vez.</p>
+        <div class="control">
+          <span class="engine-tag">gemini</span>
+          <button class="button">Copiar</button>
+          <button class="button" data-tone="danger">Apagar</button>
+        </div>
+      </div>
+      <div class="row" data-align="top">
+        <span class="time">09:05</span>
+        <p class="dictation-text">Confirma com a Ana se o contrato entra ainda essa semana.</p>
+        <div class="control">
+          <span class="engine-tag">local</span>
+          <button class="button">Copiado</button>
+          <button class="button" data-tone="danger">Apagar</button>
+        </div>
+      </div>
+    </div>
+  </div></main>
+</div>
+</div>
+
+<h2>Estados que quase ninguém olha</h2>
+<p class="nota">O regulamento exige loading, erro e vazio em toda ação assíncrona. É aqui que eles se perdem.</p>
+
+<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:16px">
+
+<div>
+  <p class="nota"><b>Primeira carga</b> — esqueleto, nada para mostrar ainda</p>
+  <div class="group" aria-busy="true">
+    <div class="row"><div class="skeleton" style="width:70%"></div></div>
+    <div class="row"><div class="skeleton" style="width:58%"></div></div>
+    <div class="row"><div class="skeleton" style="width:46%"></div></div>
+  </div>
+</div>
+
+<div>
+  <p class="nota"><b>Vazio</b> — terminou, sem erro, sem itens</p>
+  <div class="group">
+    <div class="empty">
+      <span class="headline">Você ainda não ditou nada</span>
+      Aperte o atalho, fale, e o texto aparece onde o cursor está.
+    </div>
+  </div>
+</div>
+
+<div>
+  <p class="nota"><b>Erro com conteúdo</b> — avisa sem apagar o que já estava lá</p>
+  <div class="notice" data-tone="danger" role="alert" style="margin-bottom:8px">
+    Não consegui atualizar a lista. <button class="button">Tentar de novo</button>
+  </div>
+  <div class="group">
+    <div class="row" data-align="top">
+      <span class="time">14:32</span>
+      <p class="dictation-text">O conteúdo anterior continua aqui.</p>
+    </div>
+  </div>
+</div>
+
+<div>
+  <p class="nota"><b>Recusa de cadastro</b> — ao lado do campo, não em alerta global</p>
+  <div class="group">
+    <div class="row">
+      <input class="field" value="deploy" aria-invalid="true" style="max-width:150px">
+      <span aria-hidden="true">→</span>
+      <input class="field" value="deploy automatico" style="max-width:180px">
+      <button class="button" data-primary="true">Adicionar</button>
+    </div>
+    <div class="row">
+      <span class="notice" data-tone="danger">"deploy automatico" contém "deploy" — a troca se aplicaria sobre si mesma.</span>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<h2>Transcrição — a etiqueta de privacidade aparece ANTES da escolha</h2>
+<p class="nota">Inclusive na opção não selecionada. Escondê-la atrás da seleção viraria letra miúda pós-consentimento.</p>
+
+<div class="group" style="max-width:680px">
+  <div class="row" data-align="top" role="radio" aria-checked="false">
+    <div class="info">
+      <div class="label">No seu computador</div>
+      <div class="hint">Funciona sem internet. Leva de 7 a 10 segundos.</div>
+      <span class="privacy-tag" data-leaves="false">O áudio nunca sai da sua máquina</span>
+    </div>
+    <div class="radio" data-checked="false"></div>
+  </div>
+  <div class="row" data-align="top" role="radio" aria-checked="true">
+    <div class="info">
+      <div class="label">Google Gemini</div>
+      <div class="hint">Responde quase na hora. Precisa de uma chave gratuita.</div>
+      <span class="privacy-tag" data-leaves="true">O áudio sai da sua máquina</span>
+    </div>
+    <div class="radio" data-checked="true"></div>
+  </div>
+  <div class="expanded">
+    <div class="quota-header">
+      <span>Uso estimado de hoje</span>
+      <span class="quota-count">1.412 / 1.500 · 94%</span>
+    </div>
+    <div class="quota-track"><div class="quota-fill" data-full="true" style="width:94%"></div></div>
+    <p class="hint" style="margin:0">Estimativa contada nesta máquina. Quem decide o limite de verdade é o provedor.</p>
+  </div>
+</div>
+
+<h2>Atalhos — captura em andamento e recusa</h2>
+<div class="group" style="max-width:680px">
+  <div class="row">
+    <div class="info">
+      <div class="label">Atalho principal</div>
+      <div class="hint">Aperte uma vez para gravar, de novo para transcrever.</div>
+    </div>
+    <div class="control" style="flex-direction:column; align-items:flex-end">
+      <button class="shortcut-capture" data-capturing="true">Pressione a combinação…</button>
+      <span class="hint">Esc cancela</span>
+    </div>
+  </div>
+  <div class="row">
+    <div class="info">
+      <div class="label">Segurar para falar</div>
+      <div class="hint">Grava enquanto a tecla estiver pressionada.</div>
+    </div>
+    <div class="control" style="flex-direction:column; align-items:flex-end">
+      <button class="shortcut-capture">ctrl+shift+space</button>
+      <span class="notice" data-tone="danger">O Windows reserva essa combinação.</span>
+    </div>
+  </div>
+  <div class="row">
+    <div class="info">
+      <div class="label">Comandos de voz</div>
+      <div class="hint">Falar “vírgula” ou “nova linha” vira pontuação.</div>
+    </div>
+    <button class="switch" role="switch" aria-checked="true"></button>
+  </div>
+  <div class="row">
+    <div class="info">
+      <div class="label">Abrir junto com o Windows</div>
+    </div>
+    <button class="switch" role="switch" aria-checked="false"></button>
+  </div>
+</div>
+</div>

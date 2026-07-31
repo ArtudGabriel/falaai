@@ -1,0 +1,63 @@
+appId: ai.fala.desktop
+productName: Fala.AI
+copyright: Fala.AI
+
+directories:
+  output: ../dist
+  buildResources: ../resources
+
+# Só o que o esbuild e o vite produziram, mais o `package.json` que aponta o
+# `main`. As dependências NÃO entram: o React já está dentro do bundle do
+# renderer, e tudo que o main usa é builtin do Node ou o próprio Electron.
+files:
+  - out/**/*
+  - package.json
+
+# Vão para `process.resourcesPath` — que é exatamente onde `helperPath()` e o
+# `tray` procuram quando `app.isPackaged` é verdadeiro.
+extraResources:
+  - from: ../helper-win/dist/fala-helper.exe
+    to: fala-helper.exe
+  - from: ../resources/tray.ico
+    to: tray.ico
+  # Os binários do whisper.cpp, quando estiverem no disco. `filter` sem
+  # correspondência é vazio, não erro — assim o instalador continua saindo
+  # enquanto eles não são baixados.
+  - from: ../resources/whisper
+    to: whisper
+    filter:
+      - '**/*'
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: ../resources/icon.ico
+  # Sem assinatura: um certificado de code signing custa caro e o projeto ainda
+  # não tem um. O SmartScreen vai avisar na primeira execução — está explicado
+  # no README, e é preferível a fingir que não acontece.
+  signAndEditExecutable: true
+
+nsis:
+  # UM CLIQUE, NÃO: o instalador silencioso que abre o app sozinho assusta e não
+  # deixa escolher onde instalar. Quem vai usar isto não é gente de terminal.
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+
+  # POR USUÁRIO, NÃO POR MÁQUINA. Instalar em `Program Files` exige UAC, e
+  # elevar o app tem uma consequência que não é óbvia: por UIPI, um processo
+  # elevado e um comum não trocam entrada — e o Fala.AI vive justamente de
+  # mandar Ctrl+V para a janela de outro programa.
+  perMachine: false
+
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Fala.AI
+  installerIcon: ../resources/icon.ico
+  uninstallerIcon: ../resources/icon.ico
+  artifactName: Fala.AI-Setup-${version}.${ext}
+
+  # O modelo de 1,6 GB e o banco ficam em `%APPDATA%\falaai`, fora do diretório
+  # de instalação. Apagar não é o padrão: quem desinstala para reinstalar não
+  # deveria baixar 1,6 GB de novo nem perder o histórico.
+  deleteAppDataOnUninstall: false

@@ -1,0 +1,175 @@
+/* O sinal de gravação. Sem container: o que aparece na tela é a onda.
+ *
+ * A janela é transparente e fica por cima de aplicativo de terceiro. Qualquer
+ * fundo desenhado aqui vira uma tarja opaca por cima do Word — por isso o estado
+ * de gravação não tem `background` nenhum.
+ */
+
+/* A SUPERFÍCIE QUE O COMENTÁRIO ACIMA ESQUECIA: o próprio `body`.
+ *
+ * `tokens.css` é compartilhado com a janela de Preferências e traz
+ * `body { background: var(--bg) }`. No tema escuro isso pinta a janela do sinal
+ * inteira de `oklch(0.175 0.012 245)` — um retângulo opaco de 214×40 flutuando
+ * por cima do Word. Medido no app empacotado, não deduzido.
+ *
+ * `!important` não é preguiça: as duas folhas entram no mesmo bundle e a ordem
+ * depende da ordem dos `import` no arquivo de entrada. Sem ele, mover uma linha
+ * de import traria a tarja de volta — e sem erro nenhum no console. */
+/* Vale só para a janela do sinal: este arquivo entra no bundle do `signal.html`
+ * e em nenhum outro. */
+html, body {
+  background: transparent !important;
+}
+
+.signal {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity var(--dur-signal) var(--ease), transform var(--dur-signal) var(--ease);
+}
+.signal[data-visible='true'] { opacity: 1; transform: none; }
+
+/* --- gravando / processando: só a onda --- */
+.signal-wave {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+}
+.signal-wave .trace { flex: 1; min-width: 0; height: 22px; }
+
+/* O canvas tem tamanho intrínseco de 300x150. Sem esta regra ele só é
+ * dimensionado por estilo inline do componente — e um canvas de 300px dentro de
+ * uma faixa de 214px estoura a janela sem erro nenhum no console. A regra mora
+ * aqui para valer independente de quem monta o elemento. */
+.signal-wave .trace > canvas { display: block; width: 100%; height: 100%; }
+
+/* Os controles só existem no hover. Em repouso não há nada além do sinal —
+ * "presença mínima" é a personalidade declarada no PRODUCT.md.
+ *
+ * Hover-only é aceitável AQUI e em nenhum outro lugar do app: a janela é
+ * `focusable: false`, então o teclado nunca alcança estes botões de qualquer
+ * forma. O caminho de teclado existe e é global — Esc cancela, o atalho conclui.
+ * Os botões são o atalho de mouse, não o único caminho.
+ */
+.signal-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  opacity: 0;
+  transition: opacity var(--dur-control) var(--ease);
+}
+.signal-wave:hover .signal-actions { opacity: 1; }
+
+.signal-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  background: color-mix(in oklch, var(--bg) 82%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--ink) 14%, transparent);
+  transition: background var(--dur-control) var(--ease), transform var(--dur-control) var(--ease);
+}
+.signal-btn:hover { background: var(--bg); }
+.signal-btn:active { transform: scale(0.94); }
+.signal-btn svg { display: block; }
+
+/* --- estados com palavra: aí sim uma superfície, porque texto precisa de fundo --- */
+.signal-card {
+  width: 100%;
+  height: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-group);
+  background: var(--bg);
+  box-shadow: var(--shadow), 0 0 0 1px color-mix(in oklch, var(--ink) 8%, transparent);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  overflow: hidden;
+}
+.signal-card[data-tone='danger'] {
+  box-shadow: var(--shadow), 0 0 0 1px color-mix(in oklch, var(--danger) 32%, transparent);
+}
+
+.signal-text {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-12);
+  line-height: 1.4;
+}
+.signal-text .title { color: var(--ink); font-weight: 500; }
+.signal-text .reason {
+  color: var(--muted);
+  font-size: var(--text-11);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Cor não é o único portador: o estado de erro tem palavra além do tom. */
+.signal-text[data-tone='danger'] .title { color: var(--danger); }
+
+.signal-button {
+  flex-shrink: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  padding: 5px 11px;
+  font-size: var(--text-12);
+  font-weight: 500;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--border-control);
+  transition: background var(--dur-control) var(--ease), transform var(--dur-control) var(--ease);
+}
+.signal-button:hover { background: var(--brand-subtle); }
+.signal-button:active { transform: scale(0.98); }
+.signal-button[data-primary='true'] {
+  background: var(--brand);
+  color: #fff;
+  box-shadow: none;
+}
+
+/* --- resultado longo que não pôde ser colado: o único estado alto --- */
+.signal-result {
+  width: 100%;
+  height: 100%;
+  padding: var(--space-3);
+  border-radius: var(--radius-group);
+  background: var(--bg);
+  box-shadow: var(--shadow), 0 0 0 1px color-mix(in oklch, var(--ink) 8%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow: hidden;
+}
+.signal-result .body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: var(--text-13);
+  line-height: 1.5;
+  color: var(--ink);
+}
+.signal-result .footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.signal-result .hint { font-size: var(--text-11); color: var(--muted); }
+.signal-result .footer-actions { display: flex; gap: var(--space-1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .signal, .signal-actions { transition: none; }
+  .signal { transform: none; }
+}

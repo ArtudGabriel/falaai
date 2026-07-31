@@ -1,0 +1,36 @@
+{
+  "name": "falaai",
+  "version": "0.1.0",
+  "description": "Ditado por voz no Windows",
+  "type": "module",
+  "private": true,
+  "main": "out/main/index.js",
+  "author": "Fala.AI",
+  "scripts": {
+    "dev": "node scripts/build-main.mjs --watch",
+    "build:main": "node scripts/build-main.mjs",
+    "build:renderer": "vite build",
+    "build": "npm run build:main && npm run build:renderer",
+    "build:win": "npm run verify && npm run build && electron-builder --win --config electron-builder.yml",
+    "pack:win": "npm run build && electron-builder --win --dir --config electron-builder.yml",
+    "icons": "python scripts/make-icons.py",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "verify": "npm run typecheck && npm run check:boundaries && npm run test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^6.0.5",
+    "electron": "^43.2.0",
+    "electron-builder": "^26.15.3",
+    "esbuild": "^0.28.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.10"
+  }
+}

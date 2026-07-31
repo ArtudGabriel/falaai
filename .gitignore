@@ -1,0 +1,17 @@
+node_modules/
+
+# Saída de build. `out/` é do esbuild e do vite; `dist/` é do electron-builder.
+out/
+dist/
+
+# Compilação do helper C#.
+helper-win/**/bin/
+helper-win/**/obj/
+
+# Os binários do whisper.cpp são baixados, não versionados: passam de 100 MB e o
+# GitHub recusa arquivo desse tamanho.
+resources/whisper/
+
+*.log
+.DS_Store
+Thumbs.db

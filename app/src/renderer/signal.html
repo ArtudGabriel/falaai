@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <!--
+    A janela é transparente e fica por cima de outros aplicativos. `default-src
+    'none'` com `script-src 'self'` fecha a porta para qualquer script que não
+    tenha vindo do nosso bundle — inclusive um que entrasse por um escape mal
+    feito numa transcrição.
+  -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'">
+  <title>Fala.AI</title>
+  <style>
+    /* A janela precisa ser transparente de verdade: qualquer fundo aqui vira um
+       retângulo opaco flutuando sobre o aplicativo onde a pessoa está ditando. */
+    html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+    /* Arrastar o conteúdo mexeria a janela; ela é `movable: false` de propósito. */
+    body { -webkit-user-select: none; user-select: none; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="./src/signal-main.tsx"></script>
+</body>
+</html>

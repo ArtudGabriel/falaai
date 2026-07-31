@@ -1,0 +1,133 @@
+/* Fala.AI — design tokens.
+ *
+ * Todos os pares de cor aqui foram CALCULADOS contra o alvo do WCAG 2.2 AA, não
+ * estimados. Os números de contraste estão no DESIGN.md. Mexer num valor sem
+ * refazer a conta quebra a promessa de acessibilidade do PRODUCT.md.
+ *
+ * Hue 245 (cobalto) em tudo que é neutro tingido. O anti-referência declarado é
+ * o near-black de croma zero — então nenhum cinza aqui tem croma 0, exceto o
+ * branco puro do fundo claro.
+ */
+
+:root {
+  /* --- light (padrão de fábrica) --- */
+  --bg:             oklch(1.000 0.000 0);       /* #ffffff */
+  --surface:        oklch(0.975 0.005 245);     /* #f4f7fa */
+  --ink:            oklch(0.230 0.020 245);     /* #151e26  16.86:1 */
+  --muted:          oklch(0.500 0.020 245);     /* #5a656e   5.96:1 */
+  --divider:        oklch(0.895 0.010 245);     /* #d7dde3  decorativo */
+  --border-control: oklch(0.620 0.020 245);     /* #7d8892   3.62:1 */
+  --brand:          oklch(0.580 0.130 245);     /* #2580c1   4.25:1 gráfico */
+  --brand-text:     oklch(0.450 0.130 245);     /* #005998   7.29:1 */
+  --brand-subtle:   oklch(0.950 0.020 245);
+  --focus:          oklch(0.550 0.150 245);     /* #0077c2   4.75:1 */
+  --danger:         oklch(0.520 0.150 28);      /* #af3d34   5.93:1 */
+  --danger-subtle:  oklch(0.960 0.020 28);
+  --success:        oklch(0.520 0.110 150);     /* #317a45   5.25:1 */
+  --shadow: 0 1px 2px oklch(0.230 0.020 245 / 0.06),
+            0 8px 24px oklch(0.230 0.020 245 / 0.08);
+
+  /* --- typography --- */
+  --font: 'Inter', ui-sans-serif, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  --text-11: 11px; --text-12: 12px; --text-13: 13px;
+  --text-15: 15px; --text-20: 20px; --text-26: 26px;
+
+  /* --- space --- */
+  --space-1: 4px;  --space-2: 8px;   --space-3: 12px;  --space-4: 16px;
+  --space-6: 24px; --space-8: 32px;  --space-12: 48px;
+
+  /* --- shape --- */
+  --radius-control: 8px;
+  --radius-group: 12px;
+
+  /* --- motion: uma curva só, expo-out --- */
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-control: 120ms;
+  --dur-signal: 180ms;
+  --dur-section: 200ms;
+
+  /* --- z-index semântico. Sem 999. --- */
+  --z-content: 0;
+  --z-sticky: 10;
+  --z-popover: 20;
+  --z-modal: 30;
+  --z-toast: 40;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:             oklch(0.175 0.012 245);   /* #0c1115 */
+    --surface:        oklch(0.225 0.014 245);   /* #161d22 */
+    --ink:            oklch(0.960 0.005 245);   /* #eff2f5  16.89:1 */
+    --muted:          oklch(0.720 0.020 245);   /* #9ba6b1   7.67:1 */
+    --divider:        oklch(0.330 0.018 245);   /* #2e373e */
+    --border-control: oklch(0.520 0.022 245);   /* #5f6b75   3.48:1 */
+    --brand:          oklch(0.700 0.130 245);   /* #4fa6e9   7.20:1 */
+    --brand-text:     oklch(0.760 0.120 245);   /* #6bb9f8   8.96:1 */
+    --brand-subtle:   oklch(0.280 0.035 245);
+    --focus:          oklch(0.720 0.140 245);   /* #4dacf6   7.72:1 */
+    --danger:         oklch(0.720 0.130 28);    /* #eb8376   7.27:1 */
+    --danger-subtle:  oklch(0.280 0.040 28);
+    --success:        oklch(0.760 0.120 150);   /* #76c788   9.30:1 */
+    --shadow: 0 1px 2px oklch(0 0 0 / 0.4),
+              0 8px 24px oklch(0 0 0 / 0.5);
+  }
+}
+
+/* O usuário pode forçar o tema nas Preferências; o atributo ganha da mídia. */
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg:             oklch(0.175 0.012 245);
+  --surface:        oklch(0.225 0.014 245);
+  --ink:            oklch(0.960 0.005 245);
+  --muted:          oklch(0.720 0.020 245);
+  --divider:        oklch(0.330 0.018 245);
+  --border-control: oklch(0.520 0.022 245);
+  --brand:          oklch(0.700 0.130 245);
+  --brand-text:     oklch(0.760 0.120 245);
+  --brand-subtle:   oklch(0.280 0.035 245);
+  --focus:          oklch(0.720 0.140 245);
+  --danger:         oklch(0.720 0.130 28);
+  --danger-subtle:  oklch(0.280 0.040 28);
+  --success:        oklch(0.760 0.120 150);
+  --shadow: 0 1px 2px oklch(0 0 0 / 0.4), 0 8px 24px oklch(0 0 0 / 0.5);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--text-13);
+  line-height: 1.55;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Foco visível SEMPRE. O app é usado sem tirar as mãos do teclado — remover o
+   contorno aqui é pior que na web. */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+:focus:not(:focus-visible) { outline: none; }
+
+/* Regra global de UX: todo clicável tem cursor e estado visual. */
+button, [role='button'], [role='radio'], [role='switch'], a { cursor: pointer; }
+button:disabled, [aria-disabled='true'] { cursor: not-allowed; }
+
+button { font: inherit; color: inherit; }
+
+/* Alternativa real, não duração menor: corte seco. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

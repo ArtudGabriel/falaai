@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>fala-helper</AssemblyName>
+    <RootNamespace>FalaHelper</RootNamespace>
+
+    <!--
+      APLICATIVO DE CONSOLE, e precisa ser: o contrato com o Electron é uma linha
+      JSON por evento no stdout. Quem esconde a janela é o `windowsHide: true` do
+      lado que faz o spawn — ver process-supervisor.ts.
+    -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <InvariantGlobalization>true</InvariantGlobalization>
+
+    <!--
+      Sem SelfContained o executável fica em ~150 KB e depende do runtime .NET
+      instalado. Com SelfContained ele passa de 60 MB e infla o instalador em
+      quase metade do tamanho final. O runtime .NET 8 já vem no Windows 11 e é
+      baixado sob demanda no 10 — a troca vale.
+    -->
+  </PropertyGroup>
+
+</Project>
