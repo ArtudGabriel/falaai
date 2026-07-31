@@ -81,7 +81,7 @@ describe('início do ditado', () => {
 
     expect(c.visivel()).toBe(true)
     expect(c.gravacao).toEqual([true])
-    expect(c.comandos[0]).toEqual({ type: 'start', engineId: 'local', streaming: false })
+    expect(c.comandos[0]).toEqual({ type: 'start', engineId: 'local', streaming: false, mode: 'dictation' })
   })
 
   it('volta à altura baixa a cada novo ditado', () => {

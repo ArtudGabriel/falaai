@@ -71,13 +71,57 @@ export type SettingKey = keyof AppSettings
 // gestos do usuário. Por isso vive numa seção própria, com forma de evento.
 
 export type SignalCommand =
-  | { readonly type: 'start'; readonly engineId: string; readonly streaming: boolean }
+  | {
+      readonly type: 'start'
+      readonly engineId: string
+      readonly streaming: boolean
+      /**
+       * `longform` faz o renderer recortar o áudio periodicamente em vez de
+       * esperar o fim. Sem isto uma reunião de 40 minutos seria um bloco só, e o
+       * texto só apareceria quando ela acabasse.
+       */
+      readonly mode: SessionLength
+    }
   | { readonly type: 'stop' }
   | { readonly type: 'cancel' }
   | { readonly type: 'processing' }
   | { readonly type: 'result'; readonly text: string; readonly pasted: boolean }
   | { readonly type: 'failed'; readonly reason: string }
   | { readonly type: 'close' }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Reunião (modo longo)
+//
+// Duplicado do `SessionMode` do núcleo de propósito: `shared/` é carregado pelos
+// dois processos e não pode importar runtime de `core/`. O teste do contrato
+// garante que os dois conjuntos não divirjam.
+
+export type SessionLength = 'dictation' | 'longform'
+
+/**
+ * De quanto em quanto tempo o renderer recorta um trecho da reunião.
+ *
+ * Mora no CONTRATO e não no controlador porque os dois lados dependem dela: o
+ * renderer para saber quando cortar, o main para dizer ao motor quanto áudio
+ * aquele trecho representa. Duas cópias divergiriam sem erro em lugar nenhum —
+ * a duração registrada no histórico é que ficaria errada.
+ */
+export const CHUNK_INTERVAL_MS = 20_000
+
+export interface MeetingSnapshot {
+  readonly sessionId: number
+  /** Tempo FALADO. Pausa não conta. */
+  readonly durationMs: number
+  /** Quantos trechos já foram transcritos e salvos. */
+  readonly chunks: number
+  /** O último trecho, para a tela mostrar que está andando. */
+  readonly lastText: string
+}
+
+export type MeetingState =
+  | { readonly phase: 'off' }
+  | { readonly phase: 'recording'; readonly meeting: MeetingSnapshot }
+  | { readonly phase: 'paused'; readonly meeting: MeetingSnapshot }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Primeira execução
@@ -137,6 +181,17 @@ export interface SessionsApi {
   remove(id: number): Promise<boolean>
   /** Sessões que ficaram abertas: o caminho de recuperação depois de uma queda. */
   recoverable(): Promise<Session[]>
+
+  /** Começa uma reunião. Não faz nada se já houver uma em curso. */
+  startMeeting(): Promise<void>
+  /** Encerra e fecha a sessão. O texto completo fica no histórico. */
+  finishMeeting(): Promise<void>
+  /** Pausa o que está sendo gravado. O mesmo que o Esc faz no modo longo. */
+  pauseMeeting(): Promise<void>
+  resumeMeeting(): Promise<void>
+  /** Estado agora, para a tela decidir o que mostrar ao abrir. */
+  meetingState(): Promise<MeetingState>
+  onMeetingState(handler: (state: MeetingState) => void): Unsubscribe
 }
 
 export interface EnginesApi {
@@ -170,10 +225,17 @@ export interface SignalApi {
   dismiss(): void
   /** Desfazer o último descarte. */
   undo(): void
-  /** PCM16 16 kHz mono, enviado enquanto a pessoa fala nos motores de streaming. */
-  sendAudioChunk(pcm16: ArrayBuffer): void
-  /** Áudio completo em webm, a rede de segurança dos motores em lote. */
-  sendAudio(webm: ArrayBuffer): void
+  /**
+   * Um trecho de reunião: WAV 16 kHz mono, recortado a cada poucos segundos.
+   *
+   * Canal separado do `sendAudio` de propósito. O main precisa distinguir "isto
+   * é o ditado inteiro, encerre" de "isto é mais um pedaço, continue gravando" —
+   * e decidir isso pelo estado da sessão faria o mesmo canal significar coisas
+   * opostas conforme o momento.
+   */
+  sendAudioChunk(wav: ArrayBuffer): void
+  /** O ditado curto inteiro, em WAV 16 kHz mono. */
+  sendAudio(wav: ArrayBuffer): void
 }
 
 export interface SetupApi {
@@ -225,6 +287,11 @@ export const INVOKE_CHANNELS = {
   'sessions.rename': 'sessions:rename',
   'sessions.remove': 'sessions:remove',
   'sessions.recoverable': 'sessions:recoverable',
+  'sessions.startMeeting': 'sessions:start-meeting',
+  'sessions.finishMeeting': 'sessions:finish-meeting',
+  'sessions.pauseMeeting': 'sessions:pause-meeting',
+  'sessions.resumeMeeting': 'sessions:resume-meeting',
+  'sessions.meetingState': 'sessions:meeting-state',
 
   'engines.list': 'engines:list',
   'engines.select': 'engines:select',
@@ -260,6 +327,15 @@ export const SIGNAL_COMMAND_CHANNEL = 'signal:command'
  * anda quando a tela pergunta anda aos trancos. O payload é `SetupStatus`.
  */
 export const SETUP_STATUS_CHANNEL = 'setup:status-changed'
+
+/**
+ * Estado da reunião, do main para a janela de Preferências.
+ *
+ * Empurrado porque a reunião muda por fora da tela: o Esc pausa, um trecho fica
+ * pronto, a bandeja encerra. Uma tela que só soubesse ao perguntar mostraria
+ * número de trechos velho durante a reunião inteira.
+ */
+export const MEETING_STATE_CHANNEL = 'sessions:meeting-changed'
 
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[keyof typeof INVOKE_CHANNELS]
 export type SendChannel = (typeof SEND_CHANNELS)[keyof typeof SEND_CHANNELS]

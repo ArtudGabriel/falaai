@@ -70,7 +70,7 @@ export function createDictationController(ports: ControllerDeps): DictationContr
     awaitingAudio = false
     ports.resizeSignal(false)
     ports.showSignal()
-    ports.signal({ type: 'start', engineId: engine.id, streaming: engine.streaming })
+    ports.signal({ type: 'start', engineId: engine.id, streaming: engine.streaming, mode: 'dictation' })
     // O helper muda o que intercepta durante a gravação — Esc passa a cancelar.
     ports.setHelperRecording(true)
   }

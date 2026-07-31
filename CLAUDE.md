@@ -270,9 +270,46 @@ Fala.AI vive de mandar `Ctrl+V` para a janela de outro programa.
 | 5a | Cofre de credenciais, helper C#, colagem | ✔ |
 | 5b | Empacotamento (esbuild + vite + NSIS) e primeira execução | ✔ |
 | 5c | Transcrição local funcionando ponta a ponta | ✔ |
+| 6a | Captação em PCM cru (sem MediaRecorder, sem webm) | ✔ |
+| 6b | Modo reunião: motor, bandeja e persistência | ✔ |
 
 Antes dela vieram: núcleo em TypeScript, camada de dados (7 tabelas), contrato de
 IPC e janela de Preferências.
+
+### Modo reunião
+
+Uma máquina de sessão só, dois controladores. O que decide para onde o evento vai é
+`snapshot.mode`, e nada mais — é isso que garante que ditado curto e reunião nunca
+rodem juntos.
+
+`main/meeting-controller.ts` existe separado do de ditado porque as regras são
+opostas onde importa:
+
+| | Ditado curto | Reunião |
+|---|---|---|
+| Áudio | um bloco, no fim | uma fatia a cada 20 s |
+| Destino | colado no campo do usuário | linha no banco que cresce |
+| `Esc` | descarta | **pausa** |
+| Falha | é o resultado inteiro; avisa | são 20 s de 40 min; **segue gravando** |
+
+Quatro decisões com teste e controle negativo:
+
+- **A linha no banco nasce no início, vazia.** Criar só no fim significaria perder a
+  reunião inteira numa queda.
+- **Reunião sem nenhum trecho é descartada, não fechada.** Começar e encerrar sem
+  falar deixaria uma linha vazia que a pessoa teria que apagar à mão.
+- **Trecho que termina depois do encerramento é jogado fora.** A transcrição leva
+  segundos; gravar tarde escreveria numa sessão já fechada.
+- **Trecho que chega durante a pausa não é transcrito.** O renderer pode ter um
+  recorte em trânsito quando o Esc chega.
+
+`CHUNK_INTERVAL_MS` mora no **contrato**, não no controlador: o renderer precisa dela
+para saber quando cortar e o main para dizer ao motor quanto áudio o trecho
+representa. Duas cópias divergiriam sem erro em lugar nenhum — só a duração no
+histórico ficaria errada.
+
+A reunião começa pela **bandeja**, não por atalho global. É um gesto deliberado, e um
+atalho a mais só somaria uma combinação para conflitar com outro programa.
 
 ### O servidor local
 

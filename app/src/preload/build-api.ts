@@ -15,9 +15,11 @@
 import {
   INVOKE_CHANNELS,
   SEND_CHANNELS,
+  MEETING_STATE_CHANNEL,
   SETUP_STATUS_CHANNEL,
   SIGNAL_COMMAND_CHANNEL,
   type FalaApi,
+  type MeetingState,
   type SetupStatus,
   type SignalCommand,
   type Unsubscribe
@@ -67,7 +69,14 @@ export function buildApi(transport: Transport): FalaApi {
       fullText: (id) => ask(C['sessions.fullText'], id),
       rename: (id, title) => ask(C['sessions.rename'], id, title),
       remove: (id) => ask(C['sessions.remove'], id),
-      recoverable: () => ask(C['sessions.recoverable'])
+      recoverable: () => ask(C['sessions.recoverable']),
+      startMeeting: () => ask(C['sessions.startMeeting']),
+      finishMeeting: () => ask(C['sessions.finishMeeting']),
+      pauseMeeting: () => ask(C['sessions.pauseMeeting']),
+      resumeMeeting: () => ask(C['sessions.resumeMeeting']),
+      meetingState: () => ask(C['sessions.meetingState']),
+      onMeetingState: (handler: (state: MeetingState) => void): Unsubscribe =>
+        transport.subscribe(MEETING_STATE_CHANNEL, (payload) => handler(payload as MeetingState))
     },
 
     engines: {

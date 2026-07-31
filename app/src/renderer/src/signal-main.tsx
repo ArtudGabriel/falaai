@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Signal, type SignalPhase } from './components/signal'
 import { startCapture, type Capture } from './audio/capture'
+import { CHUNK_INTERVAL_MS, type SessionLength } from '../../shared/ipc-contract'
 import './styles/tokens.css'
 
 // A janela do sinal. É ela que segura o microfone.
@@ -31,8 +32,18 @@ function SignalApp(): JSX.Element {
   // esta marca, o `await` de `getUserMedia` terminaria depois e deixaria um
   // microfone aberto que ninguém mais desliga.
   const querendoGravar = useRef(false)
+  // Modo da gravação em curso. Em reunião o áudio sai em fatias periódicas; no
+  // ditado curto sai inteiro, no fim.
+  const modo = useRef<SessionLength>('dictation')
+  const recorte = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  function pararRecorte(): void {
+    if (recorte.current !== null) clearInterval(recorte.current)
+    recorte.current = null
+  }
 
   function soltar(): void {
+    pararRecorte()
     const atual = captura.current
     captura.current = null
     querendoGravar.current = false
@@ -63,6 +74,19 @@ function SignalApp(): JSX.Element {
 
     captura.current = nova
     setAnalyser(nova.analyser)
+
+    // REUNIÃO: o áudio sai a cada poucos segundos em vez de esperar o fim. Uma
+    // reunião de quarenta minutos num bloco só seria um arquivo de mais de
+    // 100 MB, e o texto só apareceria quando ela acabasse.
+    if (modo.current === 'longform') {
+      recorte.current = setInterval(() => {
+        const viva = captura.current
+        if (viva === null) return
+        // `takeWav` esvazia: a fatia seguinte começa onde esta terminou, sem
+        // repetir nem pular nada.
+        window.fala.signal.sendAudioChunk(viva.takeWav())
+      }, CHUNK_INTERVAL_MS)
+    }
   }
 
   /**
@@ -76,7 +100,9 @@ function SignalApp(): JSX.Element {
     const atual = captura.current
     if (atual === null) return
 
+    pararRecorte()
     const wav = atual.takeWav()
+    const eraReuniao = modo.current === 'longform'
     captura.current = null
     setAnalyser(null)
     void atual.stop()
@@ -84,13 +110,19 @@ function SignalApp(): JSX.Element {
     // WAV de zero amostra segue adiante de propósito: quem decide que silêncio é
     // sucesso é o serviço de transcrição, e engolir aqui esconderia dele um caso
     // que ele já trata.
-    window.fala.signal.sendAudio(wav)
+    //
+    // Numa reunião o resto vai pelo MESMO canal das fatias anteriores. Mandá-lo
+    // por `sendAudio` faria o main tratar os últimos segundos como se fossem um
+    // ditado curto — colando o texto no campo de quem estava só gravando.
+    if (eraReuniao) window.fala.signal.sendAudioChunk(wav)
+    else window.fala.signal.sendAudio(wav)
   }
 
   useEffect(() => {
     const cancelar = window.fala.signal.onCommand((command) => {
       switch (command.type) {
         case 'start':
+          modo.current = command.mode
           setText(undefined)
           setPasted(undefined)
           setReason(undefined)

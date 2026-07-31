@@ -6,7 +6,12 @@ import {
   type IpcHost,
   type SignalDeps
 } from '../../src/main/ipc/register-handlers'
-import { INVOKE_CHANNELS, SEND_CHANNELS, type SetupStatus } from '../../src/shared/ipc-contract'
+import {
+  INVOKE_CHANNELS,
+  SEND_CHANNELS,
+  type MeetingState,
+  type SetupStatus
+} from '../../src/shared/ipc-contract'
 import { createEngineRegistry, type EngineInstance } from '../../src/core/engines/engine-registry'
 import { createDictationRepository } from '../../src/data/dictation-repository'
 import { createVocabularyRepository } from '../../src/data/vocabulary-repository'
@@ -57,6 +62,13 @@ const setupSpy = {
   reset(): void { this.starts = 0; this.cancels = 0 }
 }
 
+/** Registro do que o controlador de reunião recebeu. */
+const meetingSpy = {
+  comandos: [] as string[],
+  estado: { phase: 'off' } as MeetingState,
+  reset(): void { this.comandos = []; this.estado = { phase: 'off' } }
+}
+
 function makeDeps(): HandlerDeps & { configured: Set<string> } {
   const db = createTestDatabase()
   const engines = createEngineRegistry()
@@ -74,8 +86,16 @@ function makeDeps(): HandlerDeps & { configured: Set<string> } {
 
   const configured = new Set<string>()
   setupSpy.reset()
+  meetingSpy.reset()
   return {
     configured,
+    meeting: {
+      start: () => meetingSpy.comandos.push('start'),
+      finish: () => meetingSpy.comandos.push('finish'),
+      pause: () => meetingSpy.comandos.push('pause'),
+      resume: () => meetingSpy.comandos.push('resume'),
+      state: () => meetingSpy.estado
+    },
     setup: {
       status: () => setupSpy.estado,
       start: async () => { setupSpy.starts += 1 },
@@ -282,5 +302,59 @@ describe('primeira execução', () => {
     ]) {
       expect(() => h.call(canal)).not.toThrow()
     }
+  })
+})
+
+describe('reunião', () => {
+  it('os quatro comandos chegam ao controlador', () => {
+    const h = fakeIpc()
+    registerHandlers(h.host, makeDeps())
+
+    h.call(INVOKE_CHANNELS['sessions.startMeeting'])
+    h.call(INVOKE_CHANNELS['sessions.pauseMeeting'])
+    h.call(INVOKE_CHANNELS['sessions.resumeMeeting'])
+    h.call(INVOKE_CHANNELS['sessions.finishMeeting'])
+
+    expect(meetingSpy.comandos).toEqual(['start', 'pause', 'resume', 'finish'])
+  })
+
+  it('os comandos devolvem undefined, não o estado', () => {
+    // Devolver o estado aqui daria à tela DUAS fontes para a mesma coisa — a
+    // resposta da chamada e o canal de eventos — e elas divergem: o canal chega
+    // depois, com o valor certo, e sobrescreveria o da resposta ou vice-versa,
+    // conforme a ordem.
+    const h = fakeIpc()
+    registerHandlers(h.host, makeDeps())
+
+    expect(h.call(INVOKE_CHANNELS['sessions.startMeeting'])).toBeUndefined()
+    expect(h.call(INVOKE_CHANNELS['sessions.finishMeeting'])).toBeUndefined()
+  })
+
+  it('meetingState devolve o estado do controlador', () => {
+    const h = fakeIpc()
+    registerHandlers(h.host, makeDeps())
+
+    meetingSpy.estado = {
+      phase: 'recording',
+      meeting: { sessionId: 7, durationMs: 1000, chunks: 2, lastText: 'oi' }
+    }
+    expect(h.call(INVOKE_CHANNELS['sessions.meetingState']))
+      .toMatchObject({ phase: 'recording', meeting: { sessionId: 7 } })
+  })
+
+  it('o trecho de áudio chega ao main pelo canal de send', () => {
+    // Canal separado do `sendAudio`: o main precisa distinguir "isto é o ditado
+    // inteiro, encerre" de "isto é mais um pedaço, continue gravando".
+    const h = fakeIpc()
+    const recebidos: ArrayBuffer[] = []
+    registerSignalHandlers(h.host, {
+      finish: () => {}, cancel: () => {}, dismiss: () => {}, undo: () => {},
+      audioChunk: (wav) => recebidos.push(wav),
+      audio: () => {}
+    })
+
+    h.emit(SEND_CHANNELS['signal.sendAudioChunk'], new ArrayBuffer(8))
+    expect(recebidos).toHaveLength(1)
+    expect(recebidos[0]?.byteLength).toBe(8)
   })
 })

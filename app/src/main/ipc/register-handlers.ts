@@ -14,7 +14,7 @@
 
 import { INVOKE_CHANNELS, SEND_CHANNELS } from '../../shared/ipc-contract'
 import { asId, asObject, asRequiredObject, asSetting, asText } from './payload'
-import type { AppSettings, SettingKey, SetupStatus } from '../../shared/ipc-contract'
+import type { AppSettings, MeetingState, SettingKey, SetupStatus } from '../../shared/ipc-contract'
 import type { DictationRepository } from '../../data/dictation-repository'
 import type { VocabularyRepository } from '../../data/vocabulary-repository'
 import type { SnippetRepository } from '../../data/snippet-repository'
@@ -47,6 +47,15 @@ export interface EngineCredentials {
   configured(): Set<string>
 }
 
+/** O controlador da reunião, visto daqui. */
+export interface MeetingControl {
+  start(): void
+  finish(): void
+  pause(): void
+  resume(): void
+  state(): MeetingState
+}
+
 /** O serviço de primeira execução, visto daqui. */
 export interface SetupControl {
   status(): SetupStatus
@@ -69,6 +78,7 @@ export interface HandlerDeps {
   readonly credentials: EngineCredentials
   readonly clipboard: Clipboard
   readonly setup: SetupControl
+  readonly meeting: MeetingControl
   readonly validateShortcut: ShortcutValidator
   /** Chamado quando um ajuste muda, para o main reagir (reiniciar motor etc). */
   readonly onSettingChanged?: (key: SettingKey, value: AppSettings[SettingKey]) => void
@@ -128,6 +138,14 @@ export function registerHandlers(ipc: IpcHost, deps: HandlerDeps): void {
   ipc.handle(C['sessions.rename'], (_e, id, title) => deps.sessions.rename(asId(id), asText(title, 'título')))
   ipc.handle(C['sessions.remove'], (_e, id) => deps.sessions.remove(asId(id)))
   ipc.handle(C['sessions.recoverable'], () => deps.sessions.openSessions())
+  // Os quatro comandos da reunião devolvem `undefined` de propósito: quem conta
+  // o que aconteceu é o canal de estado, que a tela já escuta. Devolver o estado
+  // aqui daria à tela duas fontes para a mesma coisa, que divergem.
+  ipc.handle(C['sessions.startMeeting'], () => { deps.meeting.start() })
+  ipc.handle(C['sessions.finishMeeting'], () => { deps.meeting.finish() })
+  ipc.handle(C['sessions.pauseMeeting'], () => { deps.meeting.pause() })
+  ipc.handle(C['sessions.resumeMeeting'], () => { deps.meeting.resume() })
+  ipc.handle(C['sessions.meetingState'], () => deps.meeting.state())
 
   // --- motores ---
   ipc.handle(C['engines.list'], () => deps.engines.toDisplayList(deps.credentials.configured()))
@@ -178,7 +196,8 @@ export interface SignalDeps {
   readonly cancel: () => void
   readonly dismiss: () => void
   readonly undo: () => void
-  readonly audioChunk: (pcm16: ArrayBuffer) => void
+  /** Um trecho de reunião: WAV 16 kHz mono. */
+  readonly audioChunk: (wav: ArrayBuffer) => void
   readonly audio: (webm: ArrayBuffer) => void
 }
 

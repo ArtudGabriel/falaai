@@ -31,9 +31,10 @@ import { createPanelWindowController } from './windows/panel-window'
 import { createTray } from './tray'
 import { createDictationController } from './dictation-controller'
 import { createSetupService, MODEL_URL } from './setup-service'
+import { createMeetingController } from './meeting-controller'
 import { createWhisperLifecycle } from './whisper-lifecycle'
 import { registerHandlers, registerSignalHandlers, DEFAULT_SETTINGS } from './ipc/register-handlers'
-import { SETUP_STATUS_CHANNEL, type AppSettings } from '../shared/ipc-contract'
+import { MEETING_STATE_CHANNEL, SETUP_STATUS_CHANNEL, type AppSettings } from '../shared/ipc-contract'
 
 // Fiação. Nenhuma decisão mora aqui — todas estão nos módulos que este arquivo
 // junta, e é por isso que elas têm teste. Se algo neste arquivo ficar
@@ -80,6 +81,10 @@ app.whenReady().then(() => {
 
   const tray = createTray(join(process.resourcesPath, 'tray.ico'), {
     onOpenPreferences: () => panelWindow.open(),
+    onToggleMeeting: () => {
+      if (meeting.isRunning()) meeting.finish()
+      else meeting.start()
+    },
     onQuit: () => app.quit()
   })
 
@@ -118,10 +123,49 @@ app.whenReady().then(() => {
   // controlador devolve eventos para ela. A referência tardia resolve o laço.
   let dictation: ReturnType<typeof createDictationController>
 
+  // O ditado curto e a reunião compartilham a MESMA máquina de sessão — é ela
+  // que garante que os dois não rodem ao mesmo tempo. O que muda é para quem os
+  // eventos vão, e a única coisa que decide isso é o modo no instantâneo.
+  let meeting: ReturnType<typeof createMeetingController>
+
   const session = createSession({
-    onStart: (snapshot) => dictation.onStart(snapshot),
-    onFinish: (snapshot) => void dictation.onFinish(snapshot),
-    onCancel: (snapshot, reason) => dictation.onCancel(snapshot, reason)
+    onStart: (snapshot) => {
+      if (snapshot.mode === 'longform') {
+        meeting.onStart(snapshot)
+        signalWindow.showAt()
+        signalWindow.send({
+          type: 'start',
+          engineId: settings.getString('engineId', DEFAULT_SETTINGS.engineId),
+          streaming: false,
+          mode: 'longform'
+        })
+        return
+      }
+      dictation.onStart(snapshot)
+    },
+    onFinish: (snapshot) => {
+      if (snapshot.mode === 'longform') {
+        // `stop` primeiro: é ele que faz o renderer parar de recortar e mandar o
+        // último pedaço. Esconder antes perderia os segundos finais.
+        signalWindow.send({ type: 'stop' })
+        signalWindow.send({ type: 'close' })
+        signalWindow.hide()
+        meeting.onFinish(snapshot)
+        return
+      }
+      void dictation.onFinish(snapshot)
+    },
+    onCancel: (snapshot, reason) => {
+      if (snapshot.mode === 'longform') {
+        signalWindow.send({ type: 'close' })
+        signalWindow.hide()
+        meeting.onFinish(snapshot)
+        return
+      }
+      dictation.onCancel(snapshot, reason)
+    },
+    onPause: (snapshot) => meeting.onPause(snapshot),
+    onResume: (snapshot) => meeting.onResume(snapshot)
   })
 
   // O helper de atalhos é criado depois do controlador porque ele precisa
@@ -152,6 +196,24 @@ app.whenReady().then(() => {
       return { id, streaming: engines.get(id).mode === 'streaming' }
     },
     schedule: (fn, ms) => { setTimeout(fn, ms) },
+    dispatch: (event) => { session.handle(event) }
+  })
+
+  meeting = createMeetingController({
+    openSession: () => sessions.open({
+      engine: settings.getString('engineId', DEFAULT_SETTINGS.engineId)
+    }),
+    appendChunk: (sessionId, text) => { sessions.appendChunk(sessionId, text) },
+    closeSession: (sessionId, durationMs) => { sessions.close(sessionId, durationMs) },
+    discardSession: (sessionId) => { sessions.discard(sessionId) },
+    transcribe: (input) => transcription.transcribe(input),
+    emit: (state) => {
+      panelWindow.send(MEETING_STATE_CHANNEL, state)
+      // A bandeja precisa saber junto: é por ela que a reunião se encerra, e um
+      // rótulo dizendo "Gravar uma reunião" durante a gravação deixaria a pessoa
+      // sem caminho para parar.
+      tray.setMeetingRunning(state.phase !== 'off')
+    },
     dispatch: (event) => { session.handle(event) }
   })
 
@@ -315,6 +377,7 @@ app.whenReady().then(() => {
 
   registerHandlers(ipcMain, {
     setup,
+    meeting,
     dictations, vocabulary, snippets, sessions, settings, usage, engines,
     credentials: {
       save: (engineId, field, value) => credentials.save(engineId, field, value),
@@ -342,7 +405,7 @@ app.whenReady().then(() => {
       if (text !== null) clipboard.writeText(text)
       signalWindow.hide()
     },
-    audioChunk: () => {},
+    audioChunk: (wav) => meeting.submitChunk(new Uint8Array(wav)),
     audio: (webm) => dictation.submitAudio(new Uint8Array(webm))
   })
 
@@ -357,6 +420,11 @@ app.whenReady().then(() => {
   }
 
   app.on('before-quit', () => {
+    // Reunião aberta vira sessão fantasma no banco: na próxima abertura o app
+    // avisaria "uma reunião ficou pela metade" para algo que a pessoa encerrou
+    // fechando o programa.
+    if (meeting.isRunning()) session.handle({ type: 'finish' })
+
     // ANTES do resto: um whisper-server órfão segura a porta e 1,6 GB de
     // memória depois de o app fechar, e só some no reinício da máquina.
     whisper.stop()

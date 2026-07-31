@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   BRIDGE_KEY,
   INVOKE_CHANNELS,
+  MEETING_STATE_CHANNEL,
   SEND_CHANNELS,
   SETUP_STATUS_CHANNEL,
   SIGNAL_COMMAND_CHANNEL
@@ -71,7 +72,8 @@ describe('canais x métodos — a guarda contra deriva', () => {
   // método novo mal nomeado escaparia da regra sem ninguém notar.
   const INSCRICOES = new Map([
     ['signal.onCommand', SIGNAL_COMMAND_CHANNEL],
-    ['setup.onStatus', SETUP_STATUS_CHANNEL]
+    ['setup.onStatus', SETUP_STATUS_CHANNEL],
+    ['sessions.onMeetingState', MEETING_STATE_CHANNEL]
   ])
 
   it('todo método que atravessa a fronteira tem canal', () => {
@@ -113,7 +115,8 @@ describe('nomes de canal', () => {
     ...Object.values(INVOKE_CHANNELS),
     ...Object.values(SEND_CHANNELS),
     SIGNAL_COMMAND_CHANNEL,
-    SETUP_STATUS_CHANNEL
+    SETUP_STATUS_CHANNEL,
+    MEETING_STATE_CHANNEL
   ]
 
   it('não há canal repetido — dois handlers no mesmo nome, um vence em silêncio', () => {
@@ -152,5 +155,29 @@ describe('segurança do contrato', () => {
 
   it('expõe a bridge com um nome só', () => {
     expect(BRIDGE_KEY).toBe('fala')
+  })
+})
+
+describe('o tipo duplicado do modo de sessão', () => {
+  // `SessionLength` no contrato é cópia de `SessionMode` do núcleo: `shared/` é
+  // carregado pelos dois processos e não pode importar runtime de `core/`.
+  // Cópia sem guarda diverge — e a divergência aqui não dá erro de compilação
+  // em lugar nenhum, porque os dois lados são strings.
+  const NUCLEO = readFileSync(
+    fileURLToPath(new URL('../../src/core/session.ts', import.meta.url)),
+    'utf8'
+  )
+
+  function membros(texto: string, nome: string): string[] {
+    const bloco = texto.match(new RegExp(`export type ${nome} =([^\n]*)`))
+    return [...(bloco?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '').sort()
+  }
+
+  it('SessionLength do contrato tem exatamente os modos do SessionMode do núcleo', () => {
+    const doContrato = membros(source, 'SessionLength')
+    const doNucleo = membros(NUCLEO, 'SessionMode')
+
+    expect(doNucleo.length).toBeGreaterThan(0)
+    expect(doContrato).toEqual(doNucleo)
   })
 })
