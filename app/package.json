@@ -11,15 +11,17 @@
     "build:main": "node scripts/build-main.mjs",
     "build:renderer": "vite build",
     "build": "npm run build:main && npm run build:renderer",
-    "build:win": "npm run verify && npm run build && electron-builder --win --config electron-builder.yml",
-    "pack:win": "npm run build && electron-builder --win --dir --config electron-builder.yml",
+    "build:win": "npm run verify && npm run check:resources && npm run build && electron-builder --win --config electron-builder.yml",
+    "pack:win": "npm run check:resources && npm run build && electron-builder --win --dir --config electron-builder.yml",
     "icons": "python scripts/make-icons.py",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "verify": "npm run typecheck && npm run check:boundaries && npm run test",
-    "whisper": "node scripts/fetch-whisper.mjs"
+    "whisper": "node scripts/fetch-whisper.mjs",
+    "helper": "dotnet publish ../helper-win/FalaHelper/FalaHelper.csproj -c Release -o ../helper-win/dist",
+    "check:resources": "node scripts/check-resources.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

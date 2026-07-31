@@ -157,6 +157,15 @@ testar o núcleo inteiro sem Electron e o que deixaria a fundação trocável.
   a instrução do modelo. Corrigir depois, no pipeline, é o único ponto que funciona.
 - **`\b` de regex não serve para português.** É definido sobre `[A-Za-z0-9_]`, então
   enxerga borda dentro de "seção". Usar classes Unicode `\p{L}\p{N}`.
+- **O Windows NÃO traz o runtime .NET 8.** Ele traz o .NET Framework 4.x, que é
+  outro produto e não executa binário `net8.0`. Um helper `SelfContained=false`
+  funciona na máquina de quem desenvolve — o SDK instalou o runtime junto — e não
+  sobe na de quem baixa o instalador. O app abre, o ícone aparece na bandeja, e
+  nenhum atalho funciona, sem erro na tela. Custo de corrigir: 10,6 MB com
+  trimming, não os 60 MB que se supõe.
+- **`extraResources` ausente é AVISO, não erro, no electron-builder.** Um recurso
+  que sumiu produz um instalador aparentemente normal e sem o arquivo dentro. Por
+  isso `npm run check:resources` roda antes de empacotar.
 - **Canvas tem tamanho intrínseco 300×150.** Sem regra de CSS explícita ele estoura a
   janela sem erro nenhum no console.
 
@@ -211,6 +220,8 @@ subida.
 | `npm run build:win` | `verify` + build + instalador NSIS em `dist/` |
 | `npm run icons` | regera `resources/*.ico` (precisa de Python com Pillow) |
 | `npm run whisper` | baixa os binários do whisper.cpp para `resources/whisper/` |
+| `npm run helper` | publica o `fala-helper.exe` (precisa do .NET 8 SDK) |
+| `npm run check:resources` | recusa empacotar se faltar helper, ícone ou whisper |
 
 Três coisas que não dão erro quando quebram:
 

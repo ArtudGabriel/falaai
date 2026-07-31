@@ -14,16 +14,33 @@
       lado que faz o spawn — ver process-supervisor.ts.
     -->
     <PublishSingleFile>true</PublishSingleFile>
-    <SelfContained>false</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <InvariantGlobalization>true</InvariantGlobalization>
 
     <!--
-      Sem SelfContained o executável fica em ~150 KB e depende do runtime .NET
-      instalado. Com SelfContained ele passa de 60 MB e infla o instalador em
-      quase metade do tamanho final. O runtime .NET 8 já vem no Windows 11 e é
-      baixado sob demanda no 10 — a troca vale.
+      SELF-CONTAINED, E NÃO É NEGOCIÁVEL.
+
+      A versão anterior era `SelfContained=false` — 166 KB — justificada assim:
+      "o runtime .NET 8 já vem no Windows 11 e é baixado sob demanda no 10".
+
+      As duas metades da frase são falsas. O Windows traz apenas o .NET Framework
+      4.x, que é outro produto e não executa um binário `net8.0`. E não existe
+      download sob demanda: sem o runtime, o executável simplesmente não inicia.
+
+      Na máquina de quem desenvolve, isso passa despercebido — o SDK que compila
+      o helper instala o runtime junto. Na máquina de quem baixa o instalador, o
+      helper não sobe. E o helper é quem registra o atalho global: o app abriria,
+      mostraria o ícone na bandeja, e nenhuma tecla funcionaria. Sem erro na tela.
+
+      O custo real, medido: 10,6 MB com trimming e compressão, não os 60 MB que a
+      justificativa antiga temia. Nada aqui usa reflexão — só P/Invoke em user32
+      e kernel32 — então o corte agressivo é seguro, e a suíte de integração roda
+      contra o binário publicado justamente para provar isso.
     -->
+    <SelfContained>true</SelfContained>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>full</TrimMode>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
 
 </Project>

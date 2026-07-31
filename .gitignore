@@ -4,9 +4,12 @@ node_modules/
 out/
 dist/
 
-# Compilação do helper C#.
+# Compilação do helper C#. O `dist/` também sai: com `SelfContained=true` o
+# executável passa de 10 MB, e versionar isso a cada mudança no C# incharia o
+# repositório sem necessidade. Recriar é `npm run helper`.
 helper-win/**/bin/
 helper-win/**/obj/
+helper-win/dist/
 
 # Os binários do whisper.cpp são baixados, não versionados: passam de 100 MB e o
 # GitHub recusa arquivo desse tamanho.
