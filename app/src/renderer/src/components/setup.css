@@ -1,0 +1,143 @@
+/* Tela de primeira execução.
+ *
+ * Ela ocupa a janela inteira de propósito: não é uma etapa dentro das
+ * Preferências, é a única coisa que faz sentido fazer agora. Botão de navegação
+ * ao lado só daria à pessoa lugares para ir onde nada funciona ainda. */
+
+.setup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: var(--space-6);
+  background: var(--bg);
+}
+
+.setup-card {
+  /* 58ch: linha de leitura confortável. Numa janela de 880px o texto correria a
+     largura toda e o olho perderia o começo da linha seguinte. */
+  max-width: 58ch;
+}
+
+.setup-title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-26);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.setup-lead {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-15);
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+.setup-meta {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-13);
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.setup-erro {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-group);
+  background: var(--danger-subtle);
+  color: var(--danger);
+  font-size: var(--text-13);
+  line-height: 1.55;
+}
+
+.setup-done {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-15);
+  color: var(--success);
+}
+
+/* --- a barra --- */
+
+.setup-bar {
+  position: relative;
+  overflow: hidden;
+  height: 6px;
+  margin-top: var(--space-4);
+  border-radius: 999px;
+  background: var(--divider);
+}
+
+.setup-bar-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+  /* A largura anda a cada aviso de progresso, quatro vezes por segundo. Sem a
+     transição a barra pula em degraus visíveis. */
+  transition: width 260ms var(--ease);
+}
+
+/* Sem `Content-Length` não há porcentagem. Uma barra que anda sozinha diz
+   "está acontecendo" sem afirmar um número que não existe. */
+.setup-bar[data-indeterminada='true'] .setup-bar-fill {
+  width: 35%;
+  animation: setup-desliza 1.4s var(--ease) infinite;
+}
+
+@keyframes setup-desliza {
+  from { transform: translateX(-100%); }
+  to   { transform: translateX(340%); }
+}
+
+/* --- ações --- */
+
+.setup-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+
+.setup-button {
+  padding: 9px 18px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-13);
+  /* Todo clicável tem cursor de mão e estado visual — regra global. */
+  cursor: pointer;
+  transition: background var(--dur-control) var(--ease),
+              border-color var(--dur-control) var(--ease);
+}
+
+.setup-button:hover { background: var(--brand-subtle); }
+.setup-button:active { transform: translateY(1px); }
+
+.setup-button[data-primary='true'] {
+  border-color: transparent;
+  background: var(--brand-fill);
+  /* `--on-brand` e não branco fixo: no tema escuro o preenchimento é claro, e
+     branco ali dá 2.64:1. O par de tokens é calculado para 5.02:1 no claro e
+     7.17:1 no escuro. */
+  color: var(--on-brand);
+  font-weight: 500;
+}
+
+.setup-button[data-primary='true']:hover {
+  background: var(--brand-fill-hover);
+}
+
+/* Movimento reduzido: corte seco em tudo. A barra indeterminada perde a
+   animação e vira uma faixa parada — informação menor, mas honesta, e melhor
+   que provocar enjoo em quem pediu para não ter movimento. */
+@media (prefers-reduced-motion: reduce) {
+  .setup-bar-fill { transition: none; }
+  .setup-bar[data-indeterminada='true'] .setup-bar-fill {
+    width: 100%;
+    animation: none;
+    opacity: 0.5;
+  }
+  .setup-button { transition: none; }
+  .setup-button:active { transform: none; }
+}

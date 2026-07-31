@@ -98,3 +98,29 @@ export function groupByDay<T>(items: readonly T[], stampOf: (item: T) => string)
   }
   return [...groups.entries()]
 }
+
+/**
+ * Tamanho de arquivo para gente, não para engenheiro.
+ *
+ * Base 1000 e não 1024: o número que a pessoa vê no site de onde o arquivo vem,
+ * no Explorador de Arquivos do Windows e na conta do plano de internet dela é o
+ * de base 1000. Ser tecnicamente mais correto aqui só produziria uma divergência
+ * que ela não tem como explicar.
+ */
+export function bytesLabel(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—'
+  if (bytes < 1000) return `${Math.round(bytes)} B`
+
+  const unidades = ['kB', 'MB', 'GB', 'TB']
+  let valor = bytes / 1000
+  let unidade = 0
+  while (valor >= 1000 && unidade < unidades.length - 1) {
+    valor /= 1000
+    unidade += 1
+  }
+
+  // Uma casa decimal só quando ela informa algo: "1,6 GB" ajuda, "847,0 MB" é
+  // ruído. O separador é a vírgula porque a interface é em português.
+  const casas = valor < 10 ? 1 : 0
+  return `${valor.toFixed(casas).replace('.', ',')} ${unidades[unidade]}`
+}

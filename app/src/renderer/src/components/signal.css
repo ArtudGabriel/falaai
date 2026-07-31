@@ -134,8 +134,8 @@ html, body {
 .signal-button:hover { background: var(--brand-subtle); }
 .signal-button:active { transform: scale(0.98); }
 .signal-button[data-primary='true'] {
-  background: var(--brand);
-  color: #fff;
+  background: var(--brand-fill);
+  color: var(--on-brand);
   box-shadow: none;
 }
 

@@ -168,7 +168,7 @@
 }
 .button:hover { background: var(--brand-subtle); }
 .button:active { transform: scale(0.98); }
-.button[data-primary='true'] { background: var(--brand); color: #fff; box-shadow: none; }
+.button[data-primary='true'] { background: var(--brand-fill); color: var(--on-brand); box-shadow: none; }
 .button[data-primary='true']:hover { filter: brightness(1.08); }
 .button[data-tone='danger'] { color: var(--danger); }
 .button:disabled {

@@ -3,7 +3,9 @@ import { buildApi, type Transport } from '../../src/preload/build-api'
 import {
   INVOKE_CHANNELS,
   SEND_CHANNELS,
+  SETUP_STATUS_CHANNEL,
   SIGNAL_COMMAND_CHANNEL,
+  type SetupStatus,
   type SignalCommand
 } from '../../src/shared/ipc-contract'
 
@@ -50,7 +52,8 @@ describe('cobertura — a outra metade da guarda contra deriva', () => {
       api.engines.saveCredential('gemini', 'apiKey', 'v'),
       api.engines.clearCredential('gemini'), api.engines.quota('gemini'),
       api.settings.all(), api.settings.set('language', 'pt'),
-      api.settings.validateShortcut('ctrl+a')
+      api.settings.validateShortcut('ctrl+a'),
+      api.setup.status(), api.setup.start(), api.setup.cancel()
     ])
 
     expect([...new Set(invoked.map((i) => i.channel))].sort())
@@ -122,5 +125,26 @@ describe('inscrição no comando do sinal', () => {
     const cancelar = buildApi(transport).signal.onCommand(() => {})
     cancelar()
     expect(unsubscribe).toHaveBeenCalledOnce()
+  })
+})
+
+describe('inscrição do setup', () => {
+  it('onStatus escuta o canal de progresso e entrega o payload', () => {
+    const { transport, subscriptions } = makeTransport()
+    const recebidos: SetupStatus[] = []
+    buildApi(transport).setup.onStatus((status) => recebidos.push(status))
+
+    const progresso: SetupStatus = {
+      phase: 'downloading',
+      progress: { receivedBytes: 100, totalBytes: 1000, percent: 10 }
+    }
+    subscriptions.get(SETUP_STATUS_CHANNEL)?.(progresso)
+    expect(recebidos).toEqual([progresso])
+  })
+
+  it('não escuta o canal do sinal — dois assinantes no mesmo canal se atropelam', () => {
+    const { transport, subscriptions } = makeTransport()
+    buildApi(transport).setup.onStatus(() => {})
+    expect(subscriptions.has(SIGNAL_COMMAND_CHANNEL)).toBe(false)
   })
 })

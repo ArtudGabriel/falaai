@@ -1,5 +1,6 @@
 import { app, clipboard, ipcMain, Notification, safeStorage } from 'electron'
 import { spawn } from 'node:child_process'
+import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { openDatabase } from '../data/open-database'
@@ -15,6 +16,8 @@ import { createTranscriptionService } from '../core/engines/transcription-servic
 import { registerEngines } from '../platform/engines/register-engines'
 import { configPath, databasePath } from '../platform/paths'
 import { createCredentialStore } from '../platform/credential-store'
+import { ensureModel } from '../platform/model-download'
+import { modelDir } from '../platform/paths'
 import { helperPath, hotkeyArgs } from '../platform/helper-path'
 import { createHelperRunner } from '../platform/run-helper'
 import { createPaster } from '../platform/paste'
@@ -24,8 +27,9 @@ import { createSignalWindow } from './windows/signal-window'
 import { createPanelWindowController } from './windows/panel-window'
 import { createTray } from './tray'
 import { createDictationController } from './dictation-controller'
+import { createSetupService, MODEL_URL } from './setup-service'
 import { registerHandlers, registerSignalHandlers, DEFAULT_SETTINGS } from './ipc/register-handlers'
-import type { AppSettings } from '../shared/ipc-contract'
+import { SETUP_STATUS_CHANNEL, type AppSettings } from '../shared/ipc-contract'
 
 // Fiação. Nenhuma decisão mora aqui — todas estão nos módulos que este arquivo
 // junta, e é por isso que elas têm teste. Se algo neste arquivo ficar
@@ -182,7 +186,45 @@ app.whenReady().then(() => {
     tray.setHealthy(false)
   }
 
+  // Primeira execução. O modelo do motor local não cabe no instalador; sem ele o
+  // app abre, aceita o atalho e não transcreve nada.
+  const MODEL_FILE = join(modelDir(), 'ggml-large-v3-turbo.bin')
+
+  const setup = createSetupService({
+    modelExists: () => existsSync(MODEL_FILE),
+    now: () => Date.now(),
+    emit: (status) => panelWindow.send(SETUP_STATUS_CHANNEL, status),
+    download: ({ onProgress, signal }) =>
+      ensureModel(
+        {
+          exists: existsSync,
+          ensureDir: async (dir) => { mkdirSync(dir, { recursive: true }) },
+          openWrite: async (path) => {
+            const stream = createWriteStream(path)
+            return {
+              write: (chunk) => new Promise<void>((resolve, reject) => {
+                // Respeitar o `false` do `write` é o que segura a memória: sem
+                // isso 1,6 GB entram na fila interna do stream mais rápido do que
+                // o disco escreve, e o processo cresce até o sistema reclamar.
+                stream.write(chunk, (err) => (err == null ? resolve() : reject(err)))
+              }),
+              close: () => new Promise<void>((resolve) => stream.end(resolve))
+            }
+          },
+          rename: async (from, to) => { renameSync(from, to) },
+          remove: async (path) => { rmSync(path, { force: true }) },
+          fetch
+        },
+        { url: MODEL_URL, targetPath: MODEL_FILE, directory: modelDir(), onProgress, signal }
+      ).then(() => {})
+  })
+
+  // Sem o modelo, a tela precisa aparecer sozinha: quem acabou de instalar não
+  // sabe que existe um ícone na bandeja para clicar.
+  if (setup.status().phase !== 'ready') panelWindow.open()
+
   registerHandlers(ipcMain, {
+    setup,
     dictations, vocabulary, snippets, sessions, settings, usage, engines,
     credentials: {
       save: (engineId, field, value) => credentials.save(engineId, field, value),

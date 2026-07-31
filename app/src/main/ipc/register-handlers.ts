@@ -14,7 +14,7 @@
 
 import { INVOKE_CHANNELS, SEND_CHANNELS } from '../../shared/ipc-contract'
 import { asId, asObject, asRequiredObject, asSetting, asText } from './payload'
-import type { AppSettings, SettingKey } from '../../shared/ipc-contract'
+import type { AppSettings, SettingKey, SetupStatus } from '../../shared/ipc-contract'
 import type { DictationRepository } from '../../data/dictation-repository'
 import type { VocabularyRepository } from '../../data/vocabulary-repository'
 import type { SnippetRepository } from '../../data/snippet-repository'
@@ -47,6 +47,13 @@ export interface EngineCredentials {
   configured(): Set<string>
 }
 
+/** O serviço de primeira execução, visto daqui. */
+export interface SetupControl {
+  status(): SetupStatus
+  start(): Promise<void>
+  cancel(): void
+}
+
 export interface ShortcutValidator {
   (spec: string): { ok: boolean; reason?: string }
 }
@@ -61,6 +68,7 @@ export interface HandlerDeps {
   readonly engines: EngineRegistry
   readonly credentials: EngineCredentials
   readonly clipboard: Clipboard
+  readonly setup: SetupControl
   readonly validateShortcut: ShortcutValidator
   /** Chamado quando um ajuste muda, para o main reagir (reiniciar motor etc). */
   readonly onSettingChanged?: (key: SettingKey, value: AppSettings[SettingKey]) => void
@@ -148,6 +156,14 @@ export function registerHandlers(ipc: IpcHost, deps: HandlerDeps): void {
     deps.onSettingChanged?.(key as SettingKey, value as AppSettings[SettingKey])
   })
   ipc.handle(C['settings.validateShortcut'], (_e, spec) => deps.validateShortcut(String(spec)))
+
+  // ── primeira execução ──────────────────────────────────────────────────────
+  ipc.handle(C['setup.status'], () => deps.setup.status())
+  // `start` NÃO é aguardado aqui: o download leva minutos e o `invoke` do
+  // renderer ficaria pendurado o tempo todo. Quem conta o que está acontecendo é
+  // o canal de progresso.
+  ipc.handle(C['setup.start'], () => { void deps.setup.start() })
+  ipc.handle(C['setup.cancel'], () => { deps.setup.cancel() })
 }
 
 /**

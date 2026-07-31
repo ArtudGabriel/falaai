@@ -173,6 +173,39 @@ o Electron 43 embute. Isso elimina o `better-sqlite3` e, com ele:
 Efeito colateral bom: a suíte já usava `node:sqlite`. Teste e produção exercitam o
 **mesmo driver** — comportamento que passa aqui não diverge lá por causa do binding.
 
+## Empacotamento
+
+`esbuild` para main e preload, `vite` para o renderer, `electron-builder` NSIS para o
+instalador. **Não usamos `electron-vite`**: ele só aceita vite ≤7 e o vitest desta
+suíte traz o vite 8; rebaixar o vitest devolveria as vulnerabilidades que motivaram a
+subida.
+
+| Comando | O que faz |
+|---|---|
+| `npm run build` | esbuild + vite, saída em `out/` |
+| `npm run pack:win` | empacota sem instalador (`dist/win-unpacked/`) |
+| `npm run build:win` | `verify` + build + instalador NSIS em `dist/` |
+| `npm run icons` | regera `resources/*.ico` (precisa de Python com Pillow) |
+
+Três coisas que não dão erro quando quebram:
+
+- **`out/package.json` com `{"type":"commonjs"}`.** O `package.json` do app diz
+  `"type": "module"`, mas o main usa `__dirname` e o preload é carregado como CJS. O
+  Node resolve o tipo pelo `package.json` mais próximo, e para tudo em `out/` esse
+  passa a ser aquele. Sem ele o app morre em `__dirname is not defined` já dentro do
+  instalador. O `build-main.mjs` se recusa a escrever esse arquivo na raiz do app —
+  já sobrescreveu o `package.json` de verdade uma vez.
+- **`base: './'` no vite.** Empacotado, o HTML é carregado por `file://` de dentro do
+  asar; com o `/` absoluto do padrão a janela abre em branco, sem erro.
+- **`vitest.config.ts` separado.** Sem ele o vitest herda o `vite.config.ts`, cuja
+  `root` é `src/renderer`, e a suíte inteira deixa de ser encontrada.
+
+**Instalação por usuário** (`perMachine: false`), não em `Program Files`. Não é só
+para evitar o UAC: por UIPI um processo elevado e um comum não trocam entrada, e o
+Fala.AI vive de mandar `Ctrl+V` para a janela de outro programa.
+
+**Não há assinatura de código.** O SmartScreen vai avisar na primeira execução.
+
 ## Sprints
 
 | # | Escopo | Estado |
@@ -181,21 +214,21 @@ Efeito colateral bom: a suíte já usava `node:sqlite`. Teste e produção exerc
 | 2 | Adaptadores de motor (local, Gemini) | ✔ |
 | 3 | Ciclo de vida dos binários | ✔ |
 | 4 | Camada Electron | ✔ |
-| 5 | Cofre de credenciais, helper C#, colagem, empacotamento | pendente |
+| 5a | Cofre de credenciais, helper C#, colagem | ✔ |
+| 5b | Empacotamento (esbuild + vite + NSIS) e primeira execução | ✔ |
 
 Antes dela vieram: núcleo em TypeScript, camada de dados (7 tabelas), contrato de
 IPC e janela de Preferências.
 
-### Dívidas marcadas no código
+### O que ainda falta para transcrever de verdade
 
-Procure por `TODO(sprint 5)`. São três, todas em `main/index.ts`:
+O app **instala e abre**, mas ainda não transcreve: `platform/whisper-server.ts` está
+escrito e testado e **não está ligado no `main`**, e os binários do whisper.cpp não
+estão no disco. O `electron-builder.yml` já reserva o lugar deles
+(`resources/whisper/`) e a ausência não quebra o build.
 
-- **credenciais** — nenhuma chave é lida do disco ainda, então o motor remoto aparece
-  como pendente na tela em vez de falhar no meio de um ditado;
-- **helper de teclado** — `platform/keyboard-helper.ts` está pronto e testado, falta
-  o binário C# e a fiação;
-- **colagem** — `paste` devolve `false`, então o texto vai para a área de
-  transferência e a janela do sinal fica na tela mostrando o resultado.
+Ordem sugerida: baixar os binários → ligar o ciclo de vida do servidor no `main` →
+converter webm para wav 16 kHz com ffmpeg antes de mandar ao motor.
 
 ---
 

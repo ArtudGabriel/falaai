@@ -5,6 +5,7 @@ import {
   BRIDGE_KEY,
   INVOKE_CHANNELS,
   SEND_CHANNELS,
+  SETUP_STATUS_CHANNEL,
   SIGNAL_COMMAND_CHANNEL
 } from '../../src/shared/ipc-contract'
 
@@ -48,7 +49,7 @@ describe('superfície da API', () => {
 
   it('as seções são as esperadas', () => {
     expect(exposedSections().sort())
-      .toEqual(['engines', 'history', 'sessions', 'settings', 'signal', 'snippets', 'vocabulary'])
+      .toEqual(['engines', 'history', 'sessions', 'settings', 'setup', 'signal', 'snippets', 'vocabulary'])
   })
 
   it('nenhuma seção está vazia', () => {
@@ -65,16 +66,35 @@ describe('canais x métodos — a guarda contra deriva', () => {
 
   const declarados = new Set([...Object.keys(INVOKE_CHANNELS), ...Object.keys(SEND_CHANNELS)])
 
+  // Inscrições não têm canal na tabela: o main EMPURRA por um canal próprio.
+  // A tabela é explícita em vez de uma regra tipo "começa com on" porque um
+  // método novo mal nomeado escaparia da regra sem ninguém notar.
+  const INSCRICOES = new Map([
+    ['signal.onCommand', SIGNAL_COMMAND_CHANNEL],
+    ['setup.onStatus', SETUP_STATUS_CHANNEL]
+  ])
+
   it('todo método que atravessa a fronteira tem canal', () => {
     const semCanal: string[] = []
     for (const [secao, metodos] of METHODS) {
       for (const metodo of metodos) {
-        // onCommand é inscrição, não chamada: usa SIGNAL_COMMAND_CHANNEL.
-        if (secao === 'signal' && metodo === 'onCommand') continue
-        if (!declarados.has(`${secao}.${metodo}`)) semCanal.push(`${secao}.${metodo}`)
+        const chave = `${secao}.${metodo}`
+        if (INSCRICOES.has(chave)) continue
+        if (!declarados.has(chave)) semCanal.push(chave)
       }
     }
     expect(semCanal).toEqual([])
+  })
+
+  it('toda inscrição declarada aponta para um método que existe', () => {
+    // O contrário da checagem acima: um canal de emissão cujo método sumiu vira
+    // um `webContents.send` que ninguém escuta — silêncio, não erro.
+    const orfas: string[] = []
+    for (const chave of INSCRICOES.keys()) {
+      const [secao, metodo] = chave.split('.')
+      if (!(METHODS.get(secao ?? '') ?? []).includes(metodo ?? '')) orfas.push(chave)
+    }
+    expect(orfas).toEqual([])
   })
 
   it('todo canal declarado corresponde a um método existente', () => {
@@ -89,7 +109,12 @@ describe('canais x métodos — a guarda contra deriva', () => {
 })
 
 describe('nomes de canal', () => {
-  const todos = [...Object.values(INVOKE_CHANNELS), ...Object.values(SEND_CHANNELS), SIGNAL_COMMAND_CHANNEL]
+  const todos = [
+    ...Object.values(INVOKE_CHANNELS),
+    ...Object.values(SEND_CHANNELS),
+    SIGNAL_COMMAND_CHANNEL,
+    SETUP_STATUS_CHANNEL
+  ]
 
   it('não há canal repetido — dois handlers no mesmo nome, um vence em silêncio', () => {
     expect(new Set(todos).size).toBe(todos.length)

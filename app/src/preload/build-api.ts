@@ -15,8 +15,10 @@
 import {
   INVOKE_CHANNELS,
   SEND_CHANNELS,
+  SETUP_STATUS_CHANNEL,
   SIGNAL_COMMAND_CHANNEL,
   type FalaApi,
+  type SetupStatus,
   type SignalCommand,
   type Unsubscribe
 } from '../shared/ipc-contract'
@@ -92,6 +94,14 @@ export function buildApi(transport: Transport): FalaApi {
       undo: () => transport.send(S['signal.undo']),
       sendAudioChunk: (pcm16) => transport.send(S['signal.sendAudioChunk'], pcm16),
       sendAudio: (webm) => transport.send(S['signal.sendAudio'], webm)
+    },
+
+    setup: {
+      status: () => ask(C['setup.status']),
+      start: () => ask(C['setup.start']),
+      cancel: () => ask(C['setup.cancel']),
+      onStatus: (handler: (status: SetupStatus) => void): Unsubscribe =>
+        transport.subscribe(SETUP_STATUS_CHANNEL, (payload) => handler(payload as SetupStatus))
     }
   }
 }

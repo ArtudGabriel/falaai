@@ -79,6 +79,29 @@ export type SignalCommand =
   | { readonly type: 'failed'; readonly reason: string }
   | { readonly type: 'close' }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Primeira execução
+//
+// O motor local depende de um modelo de ~1,6 GB que não cabe no instalador. Sem
+// ele o app abre, aceita o atalho e não transcreve nada — por isso a primeira
+// execução tem tela própria, e ela precisa mostrar progresso: são minutos de
+// espera, e sem número na tela a pessoa conclui que travou.
+
+export interface ModelProgress {
+  readonly receivedBytes: number
+  /** `null` quando o servidor não mandou `Content-Length`. */
+  readonly totalBytes: number | null
+  /** 0–100, ou `null` quando o total é desconhecido. */
+  readonly percent: number | null
+}
+
+export type SetupStatus =
+  | { readonly phase: 'ready' }
+  /** `sizeBytes` é o tamanho esperado, para a tela dizer quanto vai baixar. */
+  | { readonly phase: 'missing'; readonly sizeBytes: number }
+  | { readonly phase: 'downloading'; readonly progress: ModelProgress }
+  | { readonly phase: 'failed'; readonly reason: string }
+
 /** Devolve a função que cancela a inscrição. */
 export type Unsubscribe = () => void
 
@@ -153,6 +176,16 @@ export interface SignalApi {
   sendAudio(webm: ArrayBuffer): void
 }
 
+export interface SetupApi {
+  /** Estado agora. A tela decide se mostra o setup ou o painel normal. */
+  status(): Promise<SetupStatus>
+  /** Começa o download. Chamar de novo enquanto baixa não faz nada. */
+  start(): Promise<void>
+  /** Aborta o download em curso. O arquivo parcial é apagado. */
+  cancel(): Promise<void>
+  onStatus(handler: (status: SetupStatus) => void): Unsubscribe
+}
+
 export interface FalaApi {
   readonly history: HistoryApi
   readonly vocabulary: VocabularyApi
@@ -161,6 +194,7 @@ export interface FalaApi {
   readonly engines: EnginesApi
   readonly settings: SettingsApi
   readonly signal: SignalApi
+  readonly setup: SetupApi
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -200,7 +234,11 @@ export const INVOKE_CHANNELS = {
 
   'settings.all': 'settings:all',
   'settings.set': 'settings:set',
-  'settings.validateShortcut': 'settings:validate-shortcut'
+  'settings.validateShortcut': 'settings:validate-shortcut',
+
+  'setup.status': 'setup:status',
+  'setup.start': 'setup:start',
+  'setup.cancel': 'setup:cancel'
 } as const
 
 export const SEND_CHANNELS = {
@@ -214,6 +252,14 @@ export const SEND_CHANNELS = {
 
 /** Único canal do main para o renderer do sinal. O payload é `SignalCommand`. */
 export const SIGNAL_COMMAND_CHANNEL = 'signal:command'
+
+/**
+ * Progresso da primeira execução, do main para a janela de Preferências.
+ *
+ * Empurrado em vez de consultado: o download leva minutos e uma barra que só
+ * anda quando a tela pergunta anda aos trancos. O payload é `SetupStatus`.
+ */
+export const SETUP_STATUS_CHANNEL = 'setup:status-changed'
 
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[keyof typeof INVOKE_CHANNELS]
 export type SendChannel = (typeof SEND_CHANNELS)[keyof typeof SEND_CHANNELS]

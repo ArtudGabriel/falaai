@@ -11,6 +11,14 @@ export interface PanelWindow {
   open(): void
   close(): void
   isOpen(): boolean
+  /**
+   * Empurra um evento para a tela, se ela estiver aberta.
+   *
+   * Silencioso quando não está: o progresso do download continua no main mesmo
+   * com a janela fechada, e é justamente por isso que a tela pergunta o estado
+   * ao abrir em vez de depender só do que foi empurrado.
+   */
+  send(channel: string, payload: unknown): void
 }
 
 export interface PanelWindowConfig {
@@ -56,6 +64,14 @@ export function createPanelWindowController(config: PanelWindowConfig): PanelWin
       if (window !== null && !window.isDestroyed()) window.close()
     },
 
-    isOpen: () => window !== null && !window.isDestroyed()
+    isOpen: () => window !== null && !window.isDestroyed(),
+
+    send: (channel, payload) => {
+      if (window === null || window.isDestroyed()) return
+      // `isLoading` importa: entre `loadURL` e a primeira pintura o renderer
+      // ainda não assinou nada, e um `send` aqui some sem deixar rastro.
+      if (window.webContents.isLoading()) return
+      window.webContents.send(channel, payload)
+    }
   }
 }

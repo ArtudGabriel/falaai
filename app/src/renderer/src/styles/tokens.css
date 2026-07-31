@@ -18,6 +18,14 @@
   --divider:        oklch(0.895 0.010 245);     /* #d7dde3  decorativo */
   --border-control: oklch(0.620 0.020 245);     /* #7d8892   3.62:1 */
   --brand:          oklch(0.580 0.130 245);     /* #2580c1   4.25:1 gráfico */
+  /* PREENCHIMENTO de marca e a tinta que vai EM CIMA dele. São tokens separados
+     de `--brand` porque a exigência é outra: `--brand` é avaliado contra o
+     FUNDO e basta 3:1 por ser gráfico; aqui há TEXTO sobre a cor, e o piso é
+     4.5:1. Branco sobre `--brand` dá 4.24:1 no claro e 2.64:1 no escuro —
+     medido no app, não estimado. */
+  --brand-fill:       oklch(0.540 0.130 245);   /* #1174b4   5.02:1 com branco */
+  --brand-fill-hover: oklch(0.480 0.130 245);   /* #0062a1   6.43:1 com branco */
+  --on-brand:         oklch(1.000 0.000 0);     /* #ffffff */
   --brand-text:     oklch(0.450 0.130 245);     /* #005998   7.29:1 */
   --brand-subtle:   oklch(0.950 0.020 245);
   --focus:          oklch(0.550 0.150 245);     /* #0077c2   4.75:1 */
@@ -56,8 +64,17 @@
   --z-toast: 40;
 }
 
+/* `:not([data-theme='light'])` NÃO é enfeite.
+ *
+ * Sem ele, forçar o tema claro nas Preferências num Windows configurado em modo
+ * escuro não faz nada: o bloco `:root[data-theme='light']` abaixo só troca o
+ * `color-scheme`, e estes tokens continuam valendo por especificidade igual e
+ * ordem. A tela ficaria escura com a opção "claro" marcada.
+ *
+ * O bloco `[data-theme='dark']` continua ganhando por vir depois no arquivo,
+ * então forçar o escuro num Windows claro segue funcionando. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     --bg:             oklch(0.175 0.012 245);   /* #0c1115 */
     --surface:        oklch(0.225 0.014 245);   /* #161d22 */
     --ink:            oklch(0.960 0.005 245);   /* #eff2f5  16.89:1 */
@@ -65,6 +82,11 @@
     --divider:        oklch(0.330 0.018 245);   /* #2e373e */
     --border-control: oklch(0.520 0.022 245);   /* #5f6b75   3.48:1 */
     --brand:          oklch(0.700 0.130 245);   /* #4fa6e9   7.20:1 */
+    /* No escuro o preenchimento é o próprio `--brand`, que é CLARO — então a
+       tinta em cima precisa ser escura. Branco ali daria 2.64:1. */
+    --brand-fill:       oklch(0.700 0.130 245); /* #4fa6e9   7.17:1 com --on-brand */
+    --brand-fill-hover: oklch(0.760 0.120 245); /* #6bb9f8 */
+    --on-brand:         oklch(0.175 0.012 245); /* #0c1115 */
     --brand-text:     oklch(0.760 0.120 245);   /* #6bb9f8   8.96:1 */
     --brand-subtle:   oklch(0.280 0.035 245);
     --focus:          oklch(0.720 0.140 245);   /* #4dacf6   7.72:1 */
@@ -87,6 +109,9 @@
   --divider:        oklch(0.330 0.018 245);
   --border-control: oklch(0.520 0.022 245);
   --brand:          oklch(0.700 0.130 245);
+  --brand-fill:       oklch(0.700 0.130 245);
+  --brand-fill-hover: oklch(0.760 0.120 245);
+  --on-brand:         oklch(0.175 0.012 245);
   --brand-text:     oklch(0.760 0.120 245);
   --brand-subtle:   oklch(0.280 0.035 245);
   --focus:          oklch(0.720 0.140 245);

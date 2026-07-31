@@ -6,7 +6,7 @@ import {
   type IpcHost,
   type SignalDeps
 } from '../../src/main/ipc/register-handlers'
-import { INVOKE_CHANNELS, SEND_CHANNELS } from '../../src/shared/ipc-contract'
+import { INVOKE_CHANNELS, SEND_CHANNELS, type SetupStatus } from '../../src/shared/ipc-contract'
 import { createEngineRegistry, type EngineInstance } from '../../src/core/engines/engine-registry'
 import { createDictationRepository } from '../../src/data/dictation-repository'
 import { createVocabularyRepository } from '../../src/data/vocabulary-repository'
@@ -49,6 +49,14 @@ const stubInstance: EngineInstance = {
   transcribe: async () => ({ text: '', engineId: 'local' })
 }
 
+/** Registro do que o serviço de primeira execução recebeu. */
+const setupSpy = {
+  starts: 0,
+  cancels: 0,
+  estado: { phase: 'missing', sizeBytes: 1_624_555_275 } as SetupStatus,
+  reset(): void { this.starts = 0; this.cancels = 0 }
+}
+
 function makeDeps(): HandlerDeps & { configured: Set<string> } {
   const db = createTestDatabase()
   const engines = createEngineRegistry()
@@ -65,8 +73,14 @@ function makeDeps(): HandlerDeps & { configured: Set<string> } {
   })
 
   const configured = new Set<string>()
+  setupSpy.reset()
   return {
     configured,
+    setup: {
+      status: () => setupSpy.estado,
+      start: async () => { setupSpy.starts += 1 },
+      cancel: () => { setupSpy.cancels += 1 }
+    },
     dictations: createDictationRepository(db),
     vocabulary: createVocabularyRepository(db),
     snippets: createSnippetRepository(db),
@@ -222,5 +236,51 @@ describe('sinal de gravação', () => {
     const buffer = new ArrayBuffer(8)
     signal.emit(SEND_CHANNELS['signal.sendAudioChunk'], buffer)
     expect(audioChunk).toHaveBeenCalledWith(buffer)
+  })
+})
+
+describe('primeira execução', () => {
+  it('status devolve o estado do serviço', () => {
+    const h = fakeIpc()
+    registerHandlers(h.host, makeDeps())
+
+    setupSpy.estado = { phase: 'ready' }
+    expect(h.call(INVOKE_CHANNELS['setup.status'])).toEqual({ phase: 'ready' })
+  })
+
+  it('start dispara o download e responde NA HORA', () => {
+    // O download leva minutos. Aguardá-lo aqui deixaria o `invoke` do renderer
+    // pendurado o tempo todo — e o botão preso em "carregando" até o fim.
+    const h = fakeIpc()
+    registerHandlers(h.host, makeDeps())
+
+    // O handler devolve `undefined`, NÃO a promessa do download: se devolvesse
+    // a promessa, o `invoke` do renderer só resolveria quando os 1,6 GB
+    // terminassem, e o botão ficaria preso em "carregando" por minutos.
+    expect(h.call(INVOKE_CHANNELS['setup.start'])).toBeUndefined()
+    expect(setupSpy.starts).toBe(1)
+  })
+
+  it('cancel chega ao serviço', () => {
+    const h = fakeIpc()
+    registerHandlers(h.host, makeDeps())
+
+    h.call(INVOKE_CHANNELS['setup.cancel'])
+    expect(setupSpy.cancels).toBe(1)
+  })
+
+  it('nenhum dos três exige argumento do renderer', () => {
+    // São chamados sem parâmetro pela ponte. Um handler que dependesse de
+    // argumento quebraria só em produção.
+    const h = fakeIpc()
+    registerHandlers(h.host, makeDeps())
+
+    for (const canal of [
+      INVOKE_CHANNELS['setup.status'],
+      INVOKE_CHANNELS['setup.start'],
+      INVOKE_CHANNELS['setup.cancel']
+    ]) {
+      expect(() => h.call(canal)).not.toThrow()
+    }
   })
 })

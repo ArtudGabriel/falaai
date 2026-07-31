@@ -5,7 +5,8 @@ import {
   durationLabel,
   groupByDay,
   parseLocal,
-  timeLabel
+  timeLabel,
+  bytesLabel
 } from '../../src/renderer/src/format'
 
 const HOJE = new Date(2026, 6, 28, 15, 0) // terça, 28/07/2026
@@ -108,5 +109,34 @@ describe('groupByDay', () => {
 
   it('dayKey extrai só a data', () => {
     expect(dayKey('2026-07-28 14:32:05')).toBe('2026-07-28')
+  })
+})
+
+describe('bytesLabel', () => {
+  it('usa base 1000, que é o número que o Windows e o navegador mostram', () => {
+    // Base 1024 daria "1,5 GB" para o mesmo arquivo, e a pessoa não teria como
+    // explicar a diferença em relação ao site de onde baixou.
+    expect(bytesLabel(1_624_555_275)).toBe('1,6 GB')
+    expect(bytesLabel(1_000_000)).toBe('1,0 MB')
+  })
+
+  it('decimal só quando informa algo', () => {
+    expect(bytesLabel(847_000_000)).toBe('847 MB')
+    expect(bytesLabel(9_400_000)).toBe('9,4 MB')
+  })
+
+  it('bytes soltos não viram "0,0 kB"', () => {
+    expect(bytesLabel(0)).toBe('0 B')
+    expect(bytesLabel(512)).toBe('512 B')
+  })
+
+  it('vírgula, não ponto — a interface é em português', () => {
+    expect(bytesLabel(1_500_000_000)).toContain(',')
+    expect(bytesLabel(1_500_000_000)).not.toContain('.')
+  })
+
+  it('entrada inválida vira travessão, não NaN na tela', () => {
+    expect(bytesLabel(Number.NaN)).toBe('—')
+    expect(bytesLabel(-1)).toBe('—')
   })
 })
