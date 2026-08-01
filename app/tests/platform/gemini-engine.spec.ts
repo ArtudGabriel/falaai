@@ -6,6 +6,7 @@ import {
   createGeminiEngine,
   extractText,
   GEMINI_ENGINE_ID,
+  askGemini,
   MAX_AUDIO_BYTES,
   reasonForStatus
 } from '../../src/platform/engines/gemini-engine'
@@ -271,5 +272,50 @@ describe('o corpo montado', () => {
   it('tem a ordem texto-depois-áudio', () => {
     const corpo = JSON.parse(buildRequestBody('m', 'QUJD', 'transcreva'))
     expect(corpo.input.map((i: { type: string }) => i.type)).toEqual(['text', 'audio'])
+  })
+})
+
+describe('chamada de texto (estruturação de reunião)', () => {
+  it('manda só texto, sem bloco de áudio', async () => {
+    const s = await servidorFalso(() => ({ json: { output_text: '## Decisões\n- fecha dia dez' } }))
+    fechar = s.fechar
+
+    const r = await askGemini(CHAVE, 'organize isto', { endpoint: s.endpoint })
+
+    const corpo = JSON.parse(s.recebidos[0]?.corpo ?? '{}')
+    expect(corpo.input).toHaveLength(1)
+    expect(corpo.input[0]).toMatchObject({ type: 'text', text: 'organize isto' })
+    expect(r).toContain('Decisões')
+  })
+
+  it('a chave vai no cabeçalho aqui também', async () => {
+    const s = await servidorFalso(() => ({ json: { output_text: 'ok' } }))
+    fechar = s.fechar
+
+    await askGemini(CHAVE, 'x', { endpoint: s.endpoint })
+    expect(s.recebidos[0]?.cabecalhos['x-goog-api-key']).toBe(CHAVE)
+    expect(s.recebidos[0]?.url).not.toContain(CHAVE)
+  })
+
+  it('reaproveita a leitura de erro do motor', async () => {
+    const s = await servidorFalso(() => ({ status: 429, json: {} }))
+    fechar = s.fechar
+
+    await expect(askGemini(CHAVE, 'x', { endpoint: s.endpoint })).rejects.toThrow(/cota/i)
+  })
+
+  it('sem chave, falha antes de gastar rede', async () => {
+    const s = await servidorFalso(() => ({ json: { output_text: 'nunca' } }))
+    fechar = s.fechar
+
+    await expect(askGemini('  ', 'x', { endpoint: s.endpoint })).rejects.toThrow(/chave/i)
+    expect(s.recebidos).toHaveLength(0)
+  })
+
+  it('resposta em formato inesperado lança, não devolve vazio', async () => {
+    const s = await servidorFalso(() => ({ json: { candidates: [] } }))
+    fechar = s.fechar
+
+    await expect(askGemini(CHAVE, 'x', { endpoint: s.endpoint })).rejects.toThrow(/output_text/)
   })
 })

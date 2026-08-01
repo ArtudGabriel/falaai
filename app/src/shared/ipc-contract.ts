@@ -37,6 +37,7 @@ import type {
   SnippetQuery
 } from '../data/snippet-repository'
 import type { Session, SessionQuery, Speaker } from '../data/session-repository'
+import type { NewPreset, Preset, SaveResult as PresetSaveResult, Summary } from '../data/preset-repository'
 import type { Page } from '../data/pagination'
 import type { EngineDisplay } from '../core/engines/engine-registry'
 import type { QuotaState } from '../core/engines/quota'
@@ -130,6 +131,17 @@ export interface MeetingSnapshot {
   readonly hearingOthers: boolean
 }
 
+/**
+ * A estruturação em curso.
+ *
+ * Uma de cada vez: estruturar leva segundos e a pessoa está olhando. Enfileirar
+ * faria o segundo clique parecer travado.
+ */
+export type SummaryState =
+  | { readonly phase: 'idle' }
+  | { readonly phase: 'working'; readonly sessionId: number }
+  | { readonly phase: 'failed'; readonly sessionId: number; readonly reason: string }
+
 export type MeetingState =
   | { readonly phase: 'off' }
   | { readonly phase: 'recording'; readonly meeting: MeetingSnapshot }
@@ -204,6 +216,25 @@ export interface SessionsApi {
   /** Estado agora, para a tela decidir o que mostrar ao abrir. */
   meetingState(): Promise<MeetingState>
   onMeetingState(handler: (state: MeetingState) => void): Unsubscribe
+
+  /**
+   * Organiza a reunião em tópicos com a IA.
+   *
+   * O resultado é ARTEFATO DERIVADO: a transcrição crua continua intocada, e é
+   * ela que vale se o modelo inventar.
+   */
+  summarize(sessionId: number, presetId: number): Promise<void>
+  summaryFor(sessionId: number): Promise<Summary | null>
+  removeSummary(sessionId: number): Promise<boolean>
+  summaryState(): Promise<SummaryState>
+  onSummaryState(handler: (state: SummaryState) => void): Unsubscribe
+}
+
+export interface PresetsApi {
+  list(): Promise<Preset[]>
+  create(input: NewPreset): Promise<PresetSaveResult>
+  update(id: number, input: NewPreset): Promise<PresetSaveResult>
+  remove(id: number): Promise<boolean>
 }
 
 export interface EnginesApi {
@@ -276,6 +307,7 @@ export interface FalaApi {
   readonly engines: EnginesApi
   readonly settings: SettingsApi
   readonly signal: SignalApi
+  readonly presets: PresetsApi
   readonly setup: SetupApi
 }
 
@@ -312,6 +344,15 @@ export const INVOKE_CHANNELS = {
   'sessions.pauseMeeting': 'sessions:pause-meeting',
   'sessions.resumeMeeting': 'sessions:resume-meeting',
   'sessions.meetingState': 'sessions:meeting-state',
+  'sessions.summarize': 'sessions:summarize',
+  'sessions.summaryFor': 'sessions:summary-for',
+  'sessions.removeSummary': 'sessions:remove-summary',
+  'sessions.summaryState': 'sessions:summary-state',
+
+  'presets.list': 'presets:list',
+  'presets.create': 'presets:create',
+  'presets.update': 'presets:update',
+  'presets.remove': 'presets:remove',
 
   'engines.list': 'engines:list',
   'engines.select': 'engines:select',
@@ -357,6 +398,9 @@ export const SETUP_STATUS_CHANNEL = 'setup:status-changed'
  * número de trechos velho durante a reunião inteira.
  */
 export const MEETING_STATE_CHANNEL = 'sessions:meeting-changed'
+
+/** Progresso da estruturação, do main para a janela de Preferências. */
+export const SUMMARY_STATE_CHANNEL = 'sessions:summary-changed'
 
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[keyof typeof INVOKE_CHANNELS]
 export type SendChannel = (typeof SEND_CHANNELS)[keyof typeof SEND_CHANNELS]

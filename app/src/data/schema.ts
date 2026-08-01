@@ -166,6 +166,60 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE session_chunks
         ADD COLUMN speaker TEXT NOT NULL DEFAULT 'self';
     `
+  },
+  {
+    version: 3,
+    name: 'presets-e-resumos-de-reuniao',
+    sql: `
+      -- COMO A IA DEVE LER CADA TIPO DE REUNIÃO.
+      --
+      -- O preset é o PROMPT. Uma reunião comercial e um feedback pedem coisas
+      -- opostas do mesmo texto: uma quer objeção e próximo passo, a outra quer
+      -- combinado e ponto a melhorar. Um prompt genérico devolve resumo genérico.
+      --
+      -- 'builtin' marca os que vêm de fábrica. Eles podem ser editados — quem usa
+      -- conhece a própria reunião melhor que nós — e a marca serve para a tela
+      -- oferecer "voltar ao original".
+      CREATE TABLE presets (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        name         TEXT    NOT NULL,
+        instructions TEXT    NOT NULL,
+        builtin      INTEGER NOT NULL DEFAULT 0,
+        ${TIMESTAMPS}
+      );
+      ${touchTrigger('presets')}
+
+      -- O TEXTO ESTRUTURADO. Tabela separada, e não coluna em 'sessions', porque
+      -- é ARTEFATO DERIVADO: a transcrição crua continua intocada, e refazer a
+      -- estruturação com outro preset não pode arriscar o registro original.
+      --
+      -- Uma linha por sessão: refazer substitui. Guardar histórico de tentativas
+      -- seria acumular texto de máquina que ninguém vai reler.
+      CREATE TABLE summaries (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id INTEGER NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE,
+        -- Sem chave estrangeira de propósito: apagar o preset não pode apagar
+        -- nem invalidar o resumo que ele produziu. O nome fica gravado junto.
+        preset_name TEXT   NOT NULL,
+        text        TEXT   NOT NULL,
+        ${TIMESTAMPS}
+      );
+      ${touchTrigger('summaries')}
+
+      INSERT INTO presets (name, instructions, builtin) VALUES
+        ('Reunião comercial',
+         'Organize por: o que o cliente pediu, objeções levantadas, valores e prazos citados, quem decide, e próximos passos com responsável. Se algo não foi dito, escreva "não foi mencionado" em vez de deduzir.',
+         1),
+        ('Reunião de projeto',
+         'Organize por: escopo discutido, decisões tomadas, riscos e bloqueios, prazos com data, e tarefas com responsável. Separe o que foi DECIDIDO do que ficou em aberto.',
+         1),
+        ('Alinhamento interno',
+         'Organize por: assuntos tratados, decisões, divergências que ficaram sem resolver, e quem ficou de fazer o quê. Registre a divergência mesmo quando não houve conclusão.',
+         1),
+        ('Feedback',
+         'Organize por: pontos fortes citados, pontos a melhorar, exemplos concretos mencionados, e combinados para a próxima conversa. Preserve as palavras de quem deu o feedback em vez de suavizar.',
+         1);
+    `
   }
 ]
 

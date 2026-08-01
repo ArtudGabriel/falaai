@@ -14,7 +14,8 @@
 
 import { INVOKE_CHANNELS, SEND_CHANNELS } from '../../shared/ipc-contract'
 import { asId, asObject, asRequiredObject, asSetting, asText } from './payload'
-import type { AppSettings, MeetingState, SettingKey, SetupStatus } from '../../shared/ipc-contract'
+import type { AppSettings, MeetingState, SettingKey, SetupStatus, SummaryState } from '../../shared/ipc-contract'
+import type { PresetRepository } from '../../data/preset-repository'
 import type { Speaker } from '../../data/session-repository'
 import type { DictationRepository } from '../../data/dictation-repository'
 import type { VocabularyRepository } from '../../data/vocabulary-repository'
@@ -46,6 +47,12 @@ export interface EngineCredentials {
   clear(engineId: string): void
   /** Ids com todas as credenciais obrigatórias preenchidas. */
   configured(): Set<string>
+}
+
+/** A estruturação por tópicos, vista daqui. */
+export interface SummaryControl {
+  run(sessionId: number, presetId: number): Promise<void>
+  state(): SummaryState
 }
 
 /** O controlador da reunião, visto daqui. */
@@ -80,6 +87,8 @@ export interface HandlerDeps {
   readonly clipboard: Clipboard
   readonly setup: SetupControl
   readonly meeting: MeetingControl
+  readonly summaries: SummaryControl
+  readonly presets: PresetRepository
   readonly validateShortcut: ShortcutValidator
   /** Chamado quando um ajuste muda, para o main reagir (reiniciar motor etc). */
   readonly onSettingChanged?: (key: SettingKey, value: AppSettings[SettingKey]) => void
@@ -147,6 +156,22 @@ export function registerHandlers(ipc: IpcHost, deps: HandlerDeps): void {
   ipc.handle(C['sessions.pauseMeeting'], () => { deps.meeting.pause() })
   ipc.handle(C['sessions.resumeMeeting'], () => { deps.meeting.resume() })
   ipc.handle(C['sessions.meetingState'], () => deps.meeting.state())
+
+  // `summarize` NÃO é aguardado: a chamada ao modelo leva segundos e o `invoke`
+  // do renderer ficaria pendurado. Quem conta o andamento é o canal de estado.
+  ipc.handle(C['sessions.summarize'], (_e, sessionId, presetId) => {
+    void deps.summaries.run(asId(sessionId), asId(presetId))
+  })
+  ipc.handle(C['sessions.summaryFor'], (_e, sessionId) => deps.presets.summaryFor(asId(sessionId)))
+  ipc.handle(C['sessions.removeSummary'], (_e, sessionId) => deps.presets.removeSummary(asId(sessionId)))
+  ipc.handle(C['sessions.summaryState'], () => deps.summaries.state())
+
+  // ── presets ────────────────────────────────────────────────────────────────
+  ipc.handle(C['presets.list'], () => deps.presets.list())
+  ipc.handle(C['presets.create'], (_e, input) => deps.presets.create(asRequiredObject(input, 'preset')))
+  ipc.handle(C['presets.update'], (_e, id, input) =>
+    deps.presets.update(asId(id), asRequiredObject(input, 'preset')))
+  ipc.handle(C['presets.remove'], (_e, id) => deps.presets.remove(asId(id)))
 
   // --- motores ---
   ipc.handle(C['engines.list'], () => deps.engines.toDisplayList(deps.credentials.configured()))

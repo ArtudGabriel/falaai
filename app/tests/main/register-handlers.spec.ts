@@ -10,7 +10,8 @@ import {
   INVOKE_CHANNELS,
   SEND_CHANNELS,
   type MeetingState,
-  type SetupStatus
+  type SetupStatus,
+  type SummaryState
 } from '../../src/shared/ipc-contract'
 import { createEngineRegistry, type EngineInstance } from '../../src/core/engines/engine-registry'
 import { createDictationRepository } from '../../src/data/dictation-repository'
@@ -19,6 +20,7 @@ import { createSnippetRepository } from '../../src/data/snippet-repository'
 import { createSessionRepository } from '../../src/data/session-repository'
 import { createSettingsRepository } from '../../src/data/settings-repository'
 import { createEngineUsageRepository } from '../../src/data/engine-usage-repository'
+import { createPresetRepository } from '../../src/data/preset-repository'
 import { createTestDatabase } from '../helpers/test-database'
 
 /** Dublê de `ipcMain`: guarda o que foi registrado e deixa invocar. */
@@ -62,6 +64,13 @@ const setupSpy = {
   reset(): void { this.starts = 0; this.cancels = 0 }
 }
 
+/** Registro do que o serviço de estruturação recebeu. */
+const summarySpy = {
+  chamadas: [] as Array<{ sessionId: number; presetId: number }>,
+  estado: { phase: 'idle' } as SummaryState,
+  reset(): void { this.chamadas = []; this.estado = { phase: 'idle' } }
+}
+
 /** Registro do que o controlador de reunião recebeu. */
 const meetingSpy = {
   comandos: [] as string[],
@@ -87,8 +96,14 @@ function makeDeps(): HandlerDeps & { configured: Set<string> } {
   const configured = new Set<string>()
   setupSpy.reset()
   meetingSpy.reset()
+  summarySpy.reset()
   return {
     configured,
+    presets: createPresetRepository(db),
+    summaries: {
+      run: async (sessionId, presetId) => { summarySpy.chamadas.push({ sessionId, presetId }) },
+      state: () => summarySpy.estado
+    },
     meeting: {
       start: () => meetingSpy.comandos.push('start'),
       finish: () => meetingSpy.comandos.push('finish'),
@@ -371,5 +386,68 @@ describe('reunião', () => {
     h.emit(SEND_CHANNELS['signal.sendAudioChunk'], new ArrayBuffer(8))
     expect(recebidos).toHaveLength(1)
     expect(recebidos[0]?.byteLength).toBe(8)
+  })
+})
+
+describe('estruturação por tópicos', () => {
+  it('summarize chega ao serviço e responde NA HORA', () => {
+    // A chamada ao modelo leva segundos. Aguardá-la deixaria o `invoke` do
+    // renderer pendurado e o botão preso em "carregando".
+    const h = fakeIpc()
+    registerHandlers(h.host, makeDeps())
+
+    expect(h.call(INVOKE_CHANNELS['sessions.summarize'], 7, 2)).toBeUndefined()
+    expect(summarySpy.chamadas).toEqual([{ sessionId: 7, presetId: 2 }])
+  })
+
+  it('summaryState devolve o estado do serviço', () => {
+    const h = fakeIpc()
+    registerHandlers(h.host, makeDeps())
+
+    summarySpy.estado = { phase: 'working', sessionId: 3 }
+    expect(h.call(INVOKE_CHANNELS['sessions.summaryState']))
+      .toMatchObject({ phase: 'working', sessionId: 3 })
+  })
+
+  it('id inválido é recusado antes de chegar ao serviço', () => {
+    // A fronteira de IPC valida o tipo; o serviço não deveria receber lixo.
+    const h = fakeIpc()
+    registerHandlers(h.host, makeDeps())
+
+    expect(() => h.call(INVOKE_CHANNELS['sessions.summarize'], 'sete', 2)).toThrow()
+    expect(summarySpy.chamadas).toEqual([])
+  })
+})
+
+describe('presets', () => {
+  it('a lista traz os de fábrica', () => {
+    const h = fakeIpc()
+    registerHandlers(h.host, makeDeps())
+
+    const lista = h.call(INVOKE_CHANNELS['presets.list']) as Array<{ name: string }>
+    expect(lista.map((p) => p.name)).toContain('Reunião comercial')
+  })
+
+  it('criar devolve o resultado da validação', () => {
+    const h = fakeIpc()
+    registerHandlers(h.host, makeDeps())
+
+    const r = h.call(INVOKE_CHANNELS['presets.create'], { name: 'Daily', instructions: 'liste' })
+    expect(r).toMatchObject({ ok: true })
+  })
+
+  it('preset sem instrução é recusado com a razão', () => {
+    const h = fakeIpc()
+    registerHandlers(h.host, makeDeps())
+
+    const r = h.call(INVOKE_CHANNELS['presets.create'], { name: 'Vazio', instructions: '' })
+    expect(r).toMatchObject({ ok: false })
+  })
+
+  it('payload que não é objeto é recusado na fronteira', () => {
+    const h = fakeIpc()
+    registerHandlers(h.host, makeDeps())
+
+    expect(() => h.call(INVOKE_CHANNELS['presets.create'], 'texto solto')).toThrow()
   })
 })

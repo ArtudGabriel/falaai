@@ -6,6 +6,7 @@ import {
   INVOKE_CHANNELS,
   MEETING_STATE_CHANNEL,
   SEND_CHANNELS,
+  SUMMARY_STATE_CHANNEL,
   SETUP_STATUS_CHANNEL,
   SIGNAL_COMMAND_CHANNEL
 } from '../../src/shared/ipc-contract'
@@ -50,7 +51,10 @@ describe('superfície da API', () => {
 
   it('as seções são as esperadas', () => {
     expect(exposedSections().sort())
-      .toEqual(['engines', 'history', 'sessions', 'settings', 'setup', 'signal', 'snippets', 'vocabulary'])
+      .toEqual([
+        'engines', 'history', 'presets', 'sessions', 'settings',
+        'setup', 'signal', 'snippets', 'vocabulary'
+      ])
   })
 
   it('nenhuma seção está vazia', () => {
@@ -73,7 +77,8 @@ describe('canais x métodos — a guarda contra deriva', () => {
   const INSCRICOES = new Map([
     ['signal.onCommand', SIGNAL_COMMAND_CHANNEL],
     ['setup.onStatus', SETUP_STATUS_CHANNEL],
-    ['sessions.onMeetingState', MEETING_STATE_CHANNEL]
+    ['sessions.onMeetingState', MEETING_STATE_CHANNEL],
+    ['sessions.onSummaryState', SUMMARY_STATE_CHANNEL]
   ])
 
   it('todo método que atravessa a fronteira tem canal', () => {
@@ -116,7 +121,8 @@ describe('nomes de canal', () => {
     ...Object.values(SEND_CHANNELS),
     SIGNAL_COMMAND_CHANNEL,
     SETUP_STATUS_CHANNEL,
-    MEETING_STATE_CHANNEL
+    MEETING_STATE_CHANNEL,
+    SUMMARY_STATE_CHANNEL
   ]
 
   it('não há canal repetido — dois handlers no mesmo nome, um vence em silêncio', () => {

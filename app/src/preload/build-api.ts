@@ -17,9 +17,11 @@ import {
   SEND_CHANNELS,
   MEETING_STATE_CHANNEL,
   SETUP_STATUS_CHANNEL,
+  SUMMARY_STATE_CHANNEL,
   SIGNAL_COMMAND_CHANNEL,
   type FalaApi,
   type MeetingState,
+  type SummaryState,
   type SetupStatus,
   type SignalCommand,
   type Unsubscribe
@@ -76,7 +78,20 @@ export function buildApi(transport: Transport): FalaApi {
       resumeMeeting: () => ask(C['sessions.resumeMeeting']),
       meetingState: () => ask(C['sessions.meetingState']),
       onMeetingState: (handler: (state: MeetingState) => void): Unsubscribe =>
-        transport.subscribe(MEETING_STATE_CHANNEL, (payload) => handler(payload as MeetingState))
+        transport.subscribe(MEETING_STATE_CHANNEL, (payload) => handler(payload as MeetingState)),
+      summarize: (sessionId, presetId) => ask(C['sessions.summarize'], sessionId, presetId),
+      summaryFor: (sessionId) => ask(C['sessions.summaryFor'], sessionId),
+      removeSummary: (sessionId) => ask(C['sessions.removeSummary'], sessionId),
+      summaryState: () => ask(C['sessions.summaryState']),
+      onSummaryState: (handler: (state: SummaryState) => void): Unsubscribe =>
+        transport.subscribe(SUMMARY_STATE_CHANNEL, (payload) => handler(payload as SummaryState))
+    },
+
+    presets: {
+      list: () => ask(C['presets.list']),
+      create: (input) => ask(C['presets.create'], input),
+      update: (id, input) => ask(C['presets.update'], id, input),
+      remove: (id) => ask(C['presets.remove'], id)
     },
 
     engines: {

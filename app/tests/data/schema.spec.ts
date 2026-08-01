@@ -78,7 +78,8 @@ describe('migrate', () => {
       .all()
       .map((row) => (row as { name: string }).name)
     expect(tables).toEqual([
-      'dictations', 'engine_usage', 'session_chunks', 'sessions', 'settings', 'snippets', 'vocabulary'
+      'dictations', 'engine_usage', 'presets', 'session_chunks', 'sessions',
+      'settings', 'snippets', 'summaries', 'vocabulary'
     ])
   })
 
@@ -187,7 +188,7 @@ describe('atualizar um banco que já existe', () => {
     const r = migrate(d)
     expect(r.from).toBe(1)
     expect(r.to).toBe(TARGET_VERSION)
-    expect(r.applied).toEqual(['2: quem-falou-no-trecho'])
+    expect(r.applied).toEqual(['2: quem-falou-no-trecho', '3: presets-e-resumos-de-reuniao'])
   })
 
   it('OS DADOS SOBREVIVEM à atualização', () => {
@@ -223,5 +224,60 @@ describe('atualizar um banco que já existe', () => {
 
     const linha = d.raw.prepare('SELECT speaker FROM session_chunks WHERE id = 1').get()
     expect(linha).toMatchObject({ speaker: 'others' })
+  })
+})
+
+describe('presets e resumos', () => {
+  it('os quatro tipos de reunião vêm de fábrica', () => {
+    const nomes = migrated().raw
+      .prepare('SELECT name FROM presets WHERE builtin = 1 ORDER BY id')
+      .all()
+      .map((r) => (r as { name: string }).name)
+
+    expect(nomes).toEqual([
+      'Reunião comercial', 'Reunião de projeto', 'Alinhamento interno', 'Feedback'
+    ])
+  })
+
+  it('cada preset traz instrução, não só nome', () => {
+    // Um preset sem instrução é um rótulo que não muda nada no resultado.
+    const vazios = migrated().raw
+      .prepare("SELECT count(*) AS n FROM presets WHERE trim(instructions) = ''")
+      .get() as { n: number }
+
+    expect(vazios.n).toBe(0)
+  })
+
+  it('uma sessão tem no máximo um resumo', () => {
+    // Refazer substitui. Guardar histórico de tentativas seria acumular texto de
+    // máquina que ninguém relê.
+    const d = migrated()
+    d.raw.exec("INSERT INTO sessions (title, status) VALUES ('r', 'closed')")
+    d.raw.exec("INSERT INTO summaries (session_id, preset_name, text) VALUES (1, 'p', 'a')")
+
+    expect(() => d.raw.exec("INSERT INTO summaries (session_id, preset_name, text) VALUES (1, 'p', 'b')"))
+      .toThrow(/UNIQUE/i)
+  })
+
+  it('apagar a sessão leva o resumo junto', () => {
+    const d = migrated()
+    d.raw.exec("INSERT INTO sessions (title, status) VALUES ('r', 'closed')")
+    d.raw.exec("INSERT INTO summaries (session_id, preset_name, text) VALUES (1, 'p', 'a')")
+    d.raw.exec('DELETE FROM sessions WHERE id = 1')
+
+    const n = d.raw.prepare('SELECT count(*) AS n FROM summaries').get() as { n: number }
+    expect(n.n).toBe(0)
+  })
+
+  it('apagar o PRESET não apaga o resumo que ele produziu', () => {
+    // Sem chave estrangeira de propósito: o resumo é registro do que aconteceu, e
+    // some junto seria perder trabalho por causa de uma faxina de configuração.
+    const d = migrated()
+    d.raw.exec("INSERT INTO sessions (title, status) VALUES ('r', 'closed')")
+    d.raw.exec("INSERT INTO summaries (session_id, preset_name, text) VALUES (1, 'Reunião comercial', 'resumo')")
+    d.raw.exec('DELETE FROM presets')
+
+    const linha = d.raw.prepare('SELECT preset_name, text FROM summaries WHERE session_id = 1').get()
+    expect(linha).toMatchObject({ preset_name: 'Reunião comercial', text: 'resumo' })
   })
 })

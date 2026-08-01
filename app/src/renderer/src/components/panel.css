@@ -464,3 +464,63 @@
 
 /* O cartão precisa quebrar linha para o aviso caber embaixo. */
 .live { flex-wrap: wrap; }
+
+/* ── Estruturação por tópicos ─────────────────────────────────────────────── */
+
+.resumo { margin-bottom: var(--space-4); }
+
+.resumo-controles {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.resumo-rotulo { font-size: var(--text-12); color: var(--muted); }
+.resumo-controles .field { width: auto; min-width: 180px; }
+
+.resumo-erro {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--danger-subtle);
+  color: var(--danger);
+  font-size: var(--text-12);
+  line-height: 1.5;
+}
+
+.resumo-texto {
+  margin-top: var(--space-3);
+  border: 1px solid var(--brand);
+  border-radius: var(--radius-group);
+  overflow: hidden;
+}
+
+.resumo-cabecalho {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--brand-subtle);
+}
+
+.resumo-preset {
+  font-size: var(--text-11);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--brand-text);
+}
+
+.resumo-corpo {
+  margin: 0;
+  padding: var(--space-3);
+  font-size: var(--text-13);
+  line-height: 1.6;
+  color: var(--ink);
+  /* Preserva a estrutura do Markdown sem renderizá-lo. */
+  white-space: pre-wrap;
+  max-height: 50vh;
+  overflow-y: auto;
+}

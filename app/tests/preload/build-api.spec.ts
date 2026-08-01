@@ -56,7 +56,11 @@ describe('cobertura — a outra metade da guarda contra deriva', () => {
       api.engines.clearCredential('gemini'), api.engines.quota('gemini'),
       api.settings.all(), api.settings.set('language', 'pt'),
       api.settings.validateShortcut('ctrl+a'),
-      api.setup.status(), api.setup.start(), api.setup.cancel()
+      api.setup.status(), api.setup.start(), api.setup.cancel(),
+      api.sessions.summarize(1, 2), api.sessions.summaryFor(1),
+      api.sessions.removeSummary(1), api.sessions.summaryState(),
+      api.presets.list(), api.presets.create({ name: 'n', instructions: 'i' }),
+      api.presets.update(1, { name: 'n', instructions: 'i' }), api.presets.remove(1)
     ])
 
     expect([...new Set(invoked.map((i) => i.channel))].sort())

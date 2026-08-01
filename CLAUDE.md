@@ -277,6 +277,7 @@ Fala.AI vive de mandar `Ctrl+V` para a janela de outro programa.
 | 6c | Modo reunião: tela, pausa visível e recuperação | ✔ |
 | 7 | Motor Gemini: de WebSocket para HTTP em lote | ✔ |
 | 8 | Reunião ouvindo os dois lados, com quem falou | ✔ |
+| 9 | Estruturação por tópicos e presets por tipo de reunião | ✔ |
 
 Antes dela vieram: núcleo em TypeScript, camada de dados (7 tabelas), contrato de
 IPC e janela de Preferências.
@@ -307,6 +308,44 @@ de estar silenciosamente errado, o que é diferente de estar em uso.
 arquivo de outro programa traz blocos extras (`LIST`, `fact`) antes do `data`, e os
 blocos são alinhados em 2 — um de tamanho ímpar carrega um byte de preenchimento que
 não conta no tamanho declarado. Pular 44 fixos lê metadado como se fosse som.
+
+### Estruturação por tópicos
+
+O **preset é o prompt**. Uma reunião comercial e um feedback pedem coisas opostas do
+mesmo texto: uma quer objeção e próximo passo, a outra quer combinado e ponto a
+melhorar. Prompt genérico devolve resumo genérico, e resumo genérico ninguém relê.
+
+Quatro vêm de fábrica (comercial, projeto, alinhamento, feedback), todos editáveis. A
+marca `builtin` sobrevive à edição — é o que permitiria oferecer "voltar ao original".
+
+**O resumo é ARTEFATO DERIVADO.** Tabela separada, não coluna em `sessions`: a
+transcrição crua nunca é tocada nem "melhorada", e é ela que vale se o modelo inventar.
+A tela mostra o resumo acima, com a transcrição inteira logo abaixo.
+
+- **`preset_name` é copiado, não é chave estrangeira.** Apagar ou renomear um preset
+  não pode invalidar o texto que ele já produziu.
+- **Uma linha por sessão: refazer substitui.** Guardar histórico de tentativas seria
+  acumular texto de máquina que ninguém relê. O `ON CONFLICT` limpa o `deleted_at`,
+  senão apagar e refazer travaria no índice único para sempre.
+- **Reunião curta demais é bloqueada ANTES de chamar o modelo.** Gastar cota devolveria
+  um resumo mais longo que o original.
+- **Resposta vazia não sobrescreve.** Aqui vazio não é silêncio legítimo como no
+  ditado: pedimos uma estruturação e não veio nada, e gravar apagaria um resumo bom.
+- **O Markdown é mostrado como texto, não renderizado.** Renderizar exigiria
+  sanitização — e injetar HTML gerado por IA numa janela com acesso ao bridge é porta
+  que não se abre por conveniência.
+
+No prompt, as regras gerais vêm **depois** das instruções do preset: a última palavra é
+a que mais pesa, e a que mais importa é a de não inventar. O texto avisa que a
+transcrição vem de reconhecimento de voz e tem erro — sem isso o modelo "corrige" nome
+próprio mal transcrito e inventa uma pessoa que não estava na reunião.
+
+Transcrição longa é cortada pelo **fim**, com aviso no texto. O começo é onde a pauta e
+as pessoas costumam ser ditas.
+
+`askGemini` reaproveita endpoint, cabeçalho de chave e leitura de erro do motor de
+transcrição — é a mesma API sem o áudio, e duplicar isso seria como um dos dois ficaria
+para trás quando o Google mudasse algo.
 
 ### Ouvir os dois lados
 

@@ -11,10 +11,12 @@ import { createSnippetRepository } from '../data/snippet-repository'
 import { createSessionRepository } from '../data/session-repository'
 import { createSettingsRepository } from '../data/settings-repository'
 import { createEngineUsageRepository } from '../data/engine-usage-repository'
+import { createPresetRepository } from '../data/preset-repository'
 
 import { createSession } from '../core/session'
 import { createTranscriptionService } from '../core/engines/transcription-service'
 import { registerEngines } from '../platform/engines/register-engines'
+import { askGemini } from '../platform/engines/gemini-engine'
 import { configPath, databasePath } from '../platform/paths'
 import { createCredentialStore } from '../platform/credential-store'
 import { BACKEND_ORDER } from '../platform/whisper-server'
@@ -32,9 +34,10 @@ import { createTray } from './tray'
 import { createDictationController } from './dictation-controller'
 import { createSetupService, MODEL_URL } from './setup-service'
 import { createMeetingController } from './meeting-controller'
+import { createSummaryService } from './summary-service'
 import { createWhisperLifecycle } from './whisper-lifecycle'
 import { registerHandlers, registerSignalHandlers, DEFAULT_SETTINGS } from './ipc/register-handlers'
-import { MEETING_STATE_CHANNEL, SETUP_STATUS_CHANNEL, type AppSettings } from '../shared/ipc-contract'
+import { MEETING_STATE_CHANNEL, SETUP_STATUS_CHANNEL, SUMMARY_STATE_CHANNEL, type AppSettings } from '../shared/ipc-contract'
 
 // Fiação. Nenhuma decisão mora aqui — todas estão nos módulos que este arquivo
 // junta, e é por isso que elas têm teste. Se algo neste arquivo ficar
@@ -92,6 +95,7 @@ app.whenReady().then(() => {
   const sessions = createSessionRepository(db)
   const settings = createSettingsRepository(db)
   const usage = createEngineUsageRepository(db)
+  const presets = createPresetRepository(db)
 
   const engines = registerEngines()
   const credentials = createCredentialStore({ vault: safeStorage, filePath: configPath() })
@@ -411,9 +415,25 @@ app.whenReady().then(() => {
   // sabe que existe um ícone na bandeja para clicar.
   if (setup.status().phase !== 'ready') panelWindow.open()
 
+  const summaries = createSummaryService({
+    transcriptOf: (sessionId) => sessions.fullText(sessionId),
+    titleOf: (sessionId) => sessions.findById(sessionId)?.title ?? null,
+    presetById: (presetId) => {
+      const preset = presets.findById(presetId)
+      return preset === null ? null : { name: preset.name, instructions: preset.instructions }
+    },
+    // A estruturação usa a MESMA chave do motor de transcrição. Pedir uma
+    // segunda chave para o mesmo provedor seria burocracia sem ganho.
+    ask: (prompt) => askGemini(credentials.get('gemini').apiKey ?? '', prompt),
+    saveSummary: (sessionId, presetName, text) => { presets.saveSummary(sessionId, presetName, text) },
+    emit: (state) => panelWindow.send(SUMMARY_STATE_CHANNEL, state)
+  })
+
   registerHandlers(ipcMain, {
     setup,
     meeting,
+    summaries,
+    presets,
     dictations, vocabulary, snippets, sessions, settings, usage, engines,
     credentials: {
       save: (engineId, field, value) => credentials.save(engineId, field, value),

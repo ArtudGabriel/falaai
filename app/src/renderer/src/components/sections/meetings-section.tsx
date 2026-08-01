@@ -3,7 +3,8 @@ import { AsyncBoundary } from '../async-boundary'
 import { useAsyncList } from '../../hooks/use-async'
 import { dayLabel, durationLabel, tailSummary, timeLabel } from '../../format'
 import type { Session } from '../../../../data/session-repository'
-import type { MeetingState } from '../../../../shared/ipc-contract'
+import type { Preset, Summary } from '../../../../data/preset-repository'
+import type { MeetingState, SummaryState } from '../../../../shared/ipc-contract'
 
 // Reuniões: a que está acontecendo agora, e as que já aconteceram.
 //
@@ -16,6 +17,10 @@ export function MeetingsSection() {
   const [aberta, setAberta] = useState<number | null>(null)
   const [texto, setTexto] = useState<string>('')
   const [renomeando, setRenomeando] = useState<number | null>(null)
+  const [presets, setPresets] = useState<Preset[]>([])
+  const [presetId, setPresetId] = useState<number | null>(null)
+  const [resumo, setResumo] = useState<Summary | null>(null)
+  const [estruturando, setEstruturando] = useState<SummaryState>({ phase: 'idle' })
   const [titulo, setTitulo] = useState('')
 
   const lista = useAsyncList<Session>(
@@ -34,6 +39,26 @@ export function MeetingsSection() {
     return cancelar
   }, [])
 
+  useEffect(() => {
+    const cancelar = window.fala.sessions.onSummaryState(setEstruturando)
+    void window.fala.sessions.summaryState().then(setEstruturando)
+    void window.fala.presets.list().then((lista) => {
+      setPresets(lista)
+      setPresetId((atual) => atual ?? lista[0]?.id ?? null)
+    })
+    return cancelar
+  }, [])
+
+  // A estruturação terminou: recarrega o texto da reunião aberta. Sem isto a
+  // pessoa clicaria em "Organizar", veria o botão voltar ao normal, e nada
+  // apareceria até fechar e abrir a reunião.
+  const trabalhando = estruturando.phase === 'working'
+  useEffect(() => {
+    if (trabalhando || aberta === null) return
+    void window.fala.sessions.summaryFor(aberta).then(setResumo)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trabalhando, aberta])
+
   // A reunião terminou: a lista ganhou uma linha nova. Recarregar aqui é o que
   // faz a tela mostrar o resultado sem a pessoa ter que sair e voltar.
   const emReuniao = meeting.phase !== 'off'
@@ -51,6 +76,7 @@ export function MeetingsSection() {
     }
     setAberta(sessao.id)
     setTexto(await window.fala.sessions.fullText(sessao.id))
+    setResumo(await window.fala.sessions.summaryFor(sessao.id))
   }
 
   async function salvarTitulo(id: number) {
@@ -124,6 +150,16 @@ export function MeetingsSection() {
 
                 {aberta === sessao.id && (
                   <div className="meeting-body">
+                    <Estruturacao
+                      sessionId={sessao.id}
+                      presets={presets}
+                      presetId={presetId}
+                      onPresetChange={setPresetId}
+                      resumo={resumo}
+                      estado={estruturando}
+                      onRefazer={() => { setResumo(null) }}
+                    />
+
                     {/* Texto pré-formatado: os trechos vêm em parágrafos, e um
                         `<p>` por trecho perderia a separação que a pessoa espera. */}
                     <p className="meeting-text">{texto === '' ? 'Sem texto.' : texto}</p>
@@ -242,6 +278,99 @@ function LiveMeeting({ state }: { state: MeetingState }) {
           Encerrar
         </button>
       </div>
+    </div>
+  )
+}
+
+interface EstruturacaoProps {
+  readonly sessionId: number
+  readonly presets: Preset[]
+  readonly presetId: number | null
+  onPresetChange(id: number): void
+  readonly resumo: Summary | null
+  readonly estado: SummaryState
+  onRefazer(): void
+}
+
+/**
+ * A estruturação por tópicos.
+ *
+ * Fica ACIMA da transcrição crua quando existe, porque é o que a pessoa vai ler.
+ * Mas a transcrição continua logo abaixo, inteira: o resumo é artefato derivado,
+ * e se o modelo inventar é o texto original que vale.
+ */
+function Estruturacao(props: EstruturacaoProps) {
+  const { sessionId, presets, presetId, onPresetChange, resumo, estado, onRefazer } = props
+
+  const trabalhandoAqui = estado.phase === 'working' && estado.sessionId === sessionId
+  const falhouAqui = estado.phase === 'failed' && estado.sessionId === sessionId
+
+  async function organizar() {
+    if (presetId === null) return
+    await window.fala.sessions.summarize(sessionId, presetId)
+  }
+
+  async function apagar() {
+    await window.fala.sessions.removeSummary(sessionId)
+    onRefazer()
+  }
+
+  return (
+    <div className="resumo">
+      <div className="resumo-controles">
+        <label className="resumo-rotulo" htmlFor={`preset-${sessionId}`}>
+          Organizar como
+        </label>
+        <select
+          id={`preset-${sessionId}`}
+          className="field"
+          value={presetId ?? ''}
+          disabled={trabalhandoAqui}
+          onChange={(e) => onPresetChange(Number(e.target.value))}
+        >
+          {presets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+
+        <button
+          type="button"
+          className="button"
+          data-primary="true"
+          disabled={trabalhandoAqui || presetId === null}
+          onClick={() => { void organizar() }}
+        >
+          {trabalhandoAqui ? 'Organizando…' : resumo === null ? 'Organizar' : 'Refazer'}
+        </button>
+
+        {resumo !== null && !trabalhandoAqui && (
+          <button type="button" className="button" onClick={() => { void apagar() }}>
+            Apagar organização
+          </button>
+        )}
+      </div>
+
+      {falhouAqui && (
+        <p className="resumo-erro" role="alert">{estado.reason}</p>
+      )}
+
+      {resumo !== null && (
+        <div className="resumo-texto">
+          <div className="resumo-cabecalho">
+            <span className="resumo-preset">{resumo.presetName}</span>
+            <button
+              type="button"
+              className="button"
+              onClick={() => { void navigator.clipboard.writeText(resumo.text) }}
+            >
+              Copiar
+            </button>
+          </div>
+          {/* Markdown mostrado como texto pré-formatado.
+              Renderizar exigiria uma biblioteca e um sanitizador — este texto vem
+              de um modelo, e injetar HTML gerado por IA numa janela com acesso ao
+              bridge é o tipo de porta que não se abre por conveniência. */}
+          <p className="resumo-corpo">{resumo.text}</p>
+        </div>
+      )}
     </div>
   )
 }

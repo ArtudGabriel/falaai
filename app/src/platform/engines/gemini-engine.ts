@@ -151,6 +151,58 @@ export function reasonForStatus(status: number, corpo: string, model: string): s
   return `o Google respondeu HTTP ${status}`
 }
 
+/**
+ * Uma chamada de TEXTO ao mesmo modelo.
+ *
+ * Serve à estruturação de reunião: entra a transcrição com o preset, sai o texto
+ * organizado. Reaproveita o endpoint, o cabeçalho de chave e a leitura de erro do
+ * motor de transcrição — é a mesma API, sem o áudio.
+ *
+ * Fica neste arquivo, e não num módulo próprio, porque duplicar o tratamento de
+ * status e de resposta em dois lugares é como um deles fica para trás quando o
+ * Google mudar alguma coisa.
+ */
+export async function askGemini(
+  apiKey: string,
+  prompt: string,
+  options: GeminiOptions = {}
+): Promise<string> {
+  const model = options.model ?? DEFAULT_MODEL
+  const endpoint = options.endpoint ?? ENDPOINT
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const doFetch = options.fetchImpl ?? fetch
+
+  if (apiKey.trim() === '') {
+    throw new Error('nenhuma chave da API foi cadastrada para o Google')
+  }
+
+  const abort = new AbortController()
+  const timer = setTimeout(() => abort.abort(), timeoutMs)
+
+  try {
+    const resposta = await doFetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({ model, input: [{ type: 'text', text: prompt }] }),
+      signal: abort.signal
+    })
+
+    if (!resposta.ok) {
+      const corpo = await resposta.text().catch(() => '')
+      throw new Error(reasonForStatus(resposta.status, corpo, model))
+    }
+
+    return extractText(await resposta.json())
+  } catch (thrown) {
+    if (thrown instanceof Error && thrown.name === 'AbortError') {
+      throw new Error(`o Google não respondeu em ${Math.round(timeoutMs / 1000)}s`)
+    }
+    throw thrown
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export function createGeminiEngine(options: GeminiOptions = {}): EngineDefinition {
   const model = options.model ?? DEFAULT_MODEL
   const endpoint = options.endpoint ?? ENDPOINT
