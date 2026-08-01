@@ -59,7 +59,7 @@ function SignalApp(): JSX.Element {
 
     let nova: Capture
     try {
-      nova = await startCapture()
+      nova = await startCapture({ captureSystemAudio: modo.current === 'longform' })
     } catch {
       // Microfone negado, em uso exclusivo por outro programa, ou o worklet não
       // carregou. Quem mostra o recado é o main, que é quem sabe se o ditado
@@ -82,12 +82,17 @@ function SignalApp(): JSX.Element {
     // reunião de quarenta minutos num bloco só seria um arquivo de mais de
     // 100 MB, e o texto só apareceria quando ela acabasse.
     if (modo.current === 'longform') {
+      // ANTES do primeiro recorte: é este aviso que faz a tela dizer "estou
+      // ouvindo só você" enquanto ainda dá tempo de corrigir.
+      window.fala.signal.reportCapture(nova.others !== null)
+
       recorte.current = setInterval(() => {
         const viva = captura.current
         if (viva === null) return
-        // `takeWav` esvazia: a fatia seguinte começa onde esta terminou, sem
-        // repetir nem pular nada.
-        window.fala.signal.sendAudioChunk(viva.takeWav())
+        // Uma fatia POR FAIXA. `takeWav` esvazia, então a próxima começa onde
+        // esta terminou, sem repetir nem pular — e as duas seguem em paralelo.
+        window.fala.signal.sendAudioChunk(viva.self.takeWav(), 'self')
+        if (viva.others !== null) window.fala.signal.sendAudioChunk(viva.others.takeWav(), 'others')
       }, CHUNK_INTERVAL_MS)
     }
   }
@@ -104,8 +109,9 @@ function SignalApp(): JSX.Element {
     if (atual === null) return
 
     pararRecorte()
-    const wav = atual.takeWav()
     const eraReuniao = modo.current === 'longform'
+    const wav = atual.self.takeWav()
+    const wavOutros = atual.others?.takeWav() ?? null
     captura.current = null
     setAnalyser(null)
     void atual.stop()
@@ -117,8 +123,12 @@ function SignalApp(): JSX.Element {
     // Numa reunião o resto vai pelo MESMO canal das fatias anteriores. Mandá-lo
     // por `sendAudio` faria o main tratar os últimos segundos como se fossem um
     // ditado curto — colando o texto no campo de quem estava só gravando.
-    if (eraReuniao) window.fala.signal.sendAudioChunk(wav)
-    else window.fala.signal.sendAudio(wav)
+    if (eraReuniao) {
+      window.fala.signal.sendAudioChunk(wav, 'self')
+      if (wavOutros !== null) window.fala.signal.sendAudioChunk(wavOutros, 'others')
+    } else {
+      window.fala.signal.sendAudio(wav)
+    }
   }
 
   useEffect(() => {

@@ -145,7 +145,7 @@ describe('cobertura do contrato — a guarda contra canal órfão', () => {
     const signal = fakeIpc()
     const stubs: SignalDeps = {
       finish: vi.fn(), cancel: vi.fn(), dismiss: vi.fn(),
-      undo: vi.fn(), audioChunk: vi.fn(), audio: vi.fn()
+      undo: vi.fn(), audioChunk: vi.fn(), audio: vi.fn(), reportCapture: vi.fn()
     }
     registerSignalHandlers(signal.host, stubs)
     expect(signal.sendChannels().sort()).toEqual(Object.values(SEND_CHANNELS).sort())
@@ -235,7 +235,7 @@ describe('sinal de gravação', () => {
     const signal = fakeIpc()
     const stubs: SignalDeps = {
       finish: vi.fn(), cancel: vi.fn(), dismiss: vi.fn(),
-      undo: vi.fn(), audioChunk: vi.fn(), audio: vi.fn()
+      undo: vi.fn(), audioChunk: vi.fn(), audio: vi.fn(), reportCapture: vi.fn()
     }
     registerSignalHandlers(signal.host, stubs)
 
@@ -251,11 +251,26 @@ describe('sinal de gravação', () => {
     const signal = fakeIpc()
     const audioChunk = vi.fn()
     registerSignalHandlers(signal.host, {
-      finish: vi.fn(), cancel: vi.fn(), dismiss: vi.fn(), undo: vi.fn(), audioChunk, audio: vi.fn()
+      finish: vi.fn(), cancel: vi.fn(), dismiss: vi.fn(), undo: vi.fn(), audioChunk, audio: vi.fn(), reportCapture: vi.fn()
     })
     const buffer = new ArrayBuffer(8)
-    signal.emit(SEND_CHANNELS['signal.sendAudioChunk'], buffer)
-    expect(audioChunk).toHaveBeenCalledWith(buffer)
+    signal.emit(SEND_CHANNELS['signal.sendAudioChunk'], buffer, 'others')
+    expect(audioChunk).toHaveBeenCalledWith(buffer, 'others')
+  })
+
+  it('falante desconhecido vira "self" antes de chegar ao controlador', () => {
+    // O valor vem do renderer. Um rótulo inesperado atravessando até o banco
+    // seria uma linha que a tela não sabe desenhar — e a validação na entrada é
+    // mais barata que uma coluna com lixo.
+    const signal = fakeIpc()
+    const audioChunk = vi.fn()
+    registerSignalHandlers(signal.host, {
+      finish: vi.fn(), cancel: vi.fn(), dismiss: vi.fn(), undo: vi.fn(), audioChunk, audio: vi.fn(), reportCapture: vi.fn()
+    })
+
+    const buffer = new ArrayBuffer(8)
+    signal.emit(SEND_CHANNELS['signal.sendAudioChunk'], buffer, 'marciano')
+    expect(audioChunk).toHaveBeenCalledWith(buffer, 'self')
   })
 })
 
@@ -336,7 +351,7 @@ describe('reunião', () => {
 
     meetingSpy.estado = {
       phase: 'recording',
-      meeting: { sessionId: 7, durationMs: 1000, chunks: 2, lastText: 'oi' }
+      meeting: { sessionId: 7, durationMs: 1000, chunks: 2, lastText: 'oi', hearingOthers: true }
     }
     expect(h.call(INVOKE_CHANNELS['sessions.meetingState']))
       .toMatchObject({ phase: 'recording', meeting: { sessionId: 7 } })
@@ -350,7 +365,7 @@ describe('reunião', () => {
     registerSignalHandlers(h.host, {
       finish: () => {}, cancel: () => {}, dismiss: () => {}, undo: () => {},
       audioChunk: (wav) => recebidos.push(wav),
-      audio: () => {}
+      audio: () => {}, reportCapture: () => {}
     })
 
     h.emit(SEND_CHANNELS['signal.sendAudioChunk'], new ArrayBuffer(8))

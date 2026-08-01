@@ -14,12 +14,13 @@
 import type { SessionSnapshot } from '../core/session'
 import type { TranscriptionOutcome } from '../core/engines/transcription-service'
 import { CHUNK_INTERVAL_MS, type MeetingState } from '../shared/ipc-contract'
+import type { Speaker } from '../data/session-repository'
 
 export interface MeetingPorts {
   /** Abre a linha no banco e devolve o id. */
   openSession(): { id: number }
   /** Grava um trecho já transcrito. */
-  appendChunk(sessionId: number, text: string): void
+  appendChunk(sessionId: number, text: string, speaker: Speaker): void
   closeSession(sessionId: number, durationMs: number): void
   /** Descarta a sessão inteira — usado quando ela termina sem nenhum trecho. */
   discardSession(sessionId: number): void
@@ -44,7 +45,9 @@ export interface MeetingController {
   /** Ligado ao `onFinish` da máquina, no modo longo. */
   onFinish(snapshot: SessionSnapshot): void
   /** Um trecho de áudio chegou do renderer. */
-  submitChunk(audio: Uint8Array): void
+  submitChunk(audio: Uint8Array, speaker: Speaker): void
+  /** O renderer informou se o áudio do sistema abriu. */
+  reportCapture(hearingOthers: boolean): void
   state(): MeetingState
   /** Há reunião em curso? O ditado curto precisa saber para não atropelar. */
   isRunning(): boolean
@@ -56,10 +59,19 @@ export function createMeetingController(ports: MeetingPorts): MeetingController 
   let trechos = 0
   let ultimoTexto = ''
   let duracaoMs = 0
+  // Vira `true` no primeiro trecho que chega do áudio do sistema. Não dá para
+  // saber antes: quem abre o loopback é o renderer, e ele pode falhar.
+  let ouvindoOutros = false
 
   function instantaneo(): MeetingState {
     if (sessionId === null) return { phase: 'off' }
-    const meeting = { sessionId, durationMs: duracaoMs, chunks: trechos, lastText: ultimoTexto }
+    const meeting = {
+      sessionId,
+      durationMs: duracaoMs,
+      chunks: trechos,
+      lastText: ultimoTexto,
+      hearingOthers: ouvindoOutros
+    }
     return pausada ? { phase: 'paused', meeting } : { phase: 'recording', meeting }
   }
 
@@ -87,6 +99,7 @@ export function createMeetingController(ports: MeetingPorts): MeetingController 
       trechos = 0
       ultimoTexto = ''
       duracaoMs = 0
+      ouvindoOutros = false
       publicar()
     },
 
@@ -117,7 +130,7 @@ export function createMeetingController(ports: MeetingPorts): MeetingController 
       publicar()
     },
 
-    submitChunk: (audio) => {
+    submitChunk: (audio, speaker) => {
       const id = sessionId
       // Fora de reunião: descartar em silêncio.
       //
@@ -148,11 +161,19 @@ export function createMeetingController(ports: MeetingPorts): MeetingController 
         // histórico de linhas vazias.
         if (resultado.text.trim() === '') return
 
-        ports.appendChunk(id, resultado.text)
+        ports.appendChunk(id, resultado.text, speaker)
         trechos += 1
         ultimoTexto = resultado.text
         publicar()
       })()
+    },
+
+    reportCapture: (ouvindo) => {
+      // Só vale durante uma reunião: fora dela não há estado para atualizar, e
+      // publicar aqui empurraria um `off` com dado dentro.
+      if (sessionId === null) return
+      ouvindoOutros = ouvindo
+      publicar()
     },
 
     state: instantaneo,

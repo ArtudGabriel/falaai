@@ -445,3 +445,22 @@
 @media (prefers-reduced-motion: reduce) {
   .live, .meeting-name { transition: none; }
 }
+
+/* O aviso de que só o microfone está entrando.
+   Ocupa a linha inteira dentro do cartão: um texto pequeno ao lado dos botões
+   seria lido como legenda, e isto não é legenda — é a diferença entre gravar a
+   reunião e gravar um monólogo. */
+.live-alerta {
+  flex-basis: 100%;
+  order: 3;
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--danger-subtle);
+  color: var(--danger);
+  font-size: var(--text-12);
+  line-height: 1.5;
+}
+
+/* O cartão precisa quebrar linha para o aviso caber embaixo. */
+.live { flex-wrap: wrap; }

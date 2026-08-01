@@ -15,6 +15,7 @@
 import { INVOKE_CHANNELS, SEND_CHANNELS } from '../../shared/ipc-contract'
 import { asId, asObject, asRequiredObject, asSetting, asText } from './payload'
 import type { AppSettings, MeetingState, SettingKey, SetupStatus } from '../../shared/ipc-contract'
+import type { Speaker } from '../../data/session-repository'
 import type { DictationRepository } from '../../data/dictation-repository'
 import type { VocabularyRepository } from '../../data/vocabulary-repository'
 import type { SnippetRepository } from '../../data/snippet-repository'
@@ -197,7 +198,9 @@ export interface SignalDeps {
   readonly dismiss: () => void
   readonly undo: () => void
   /** Um trecho de reunião: WAV 16 kHz mono. */
-  readonly audioChunk: (wav: ArrayBuffer) => void
+  readonly audioChunk: (wav: ArrayBuffer, speaker: Speaker) => void
+  /** O renderer diz se conseguiu abrir o áudio do sistema. */
+  readonly reportCapture: (hearingOthers: boolean) => void
   readonly audio: (webm: ArrayBuffer) => void
 }
 
@@ -207,7 +210,12 @@ export function registerSignalHandlers(ipc: IpcHost, deps: SignalDeps): void {
   ipc.on(S['signal.cancel'], () => deps.cancel())
   ipc.on(S['signal.dismiss'], () => deps.dismiss())
   ipc.on(S['signal.undo'], () => deps.undo())
-  ipc.on(S['signal.sendAudioChunk'], (_e, chunk) => deps.audioChunk(chunk as ArrayBuffer))
+  ipc.on(S['signal.sendAudioChunk'], (_e, chunk, speaker) =>
+    // O falante vem do renderer e é validado AQUI: qualquer coisa que não seja
+    // `others` vira `self`. Um valor inesperado atravessando até o banco seria
+    // um rótulo que a tela não sabe desenhar.
+    deps.audioChunk(chunk as ArrayBuffer, speaker === 'others' ? 'others' : 'self'))
+  ipc.on(S['signal.reportCapture'], (_e, ouvindo) => deps.reportCapture(ouvindo === true))
   ipc.on(S['signal.sendAudio'], (_e, audio) => deps.audio(audio as ArrayBuffer))
 }
 

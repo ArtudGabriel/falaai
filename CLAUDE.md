@@ -276,6 +276,7 @@ Fala.AI vive de mandar `Ctrl+V` para a janela de outro programa.
 | 6b | Modo reunião: motor, bandeja e persistência | ✔ |
 | 6c | Modo reunião: tela, pausa visível e recuperação | ✔ |
 | 7 | Motor Gemini: de WebSocket para HTTP em lote | ✔ |
+| 8 | Reunião ouvindo os dois lados, com quem falou | ✔ |
 
 Antes dela vieram: núcleo em TypeScript, camada de dados (7 tabelas), contrato de
 IPC e janela de Preferências.
@@ -306,6 +307,40 @@ de estar silenciosamente errado, o que é diferente de estar em uso.
 arquivo de outro programa traz blocos extras (`LIST`, `fact`) antes do `data`, e os
 blocos são alinhados em 2 — um de tamanho ímpar carrega um byte de preenchimento que
 não conta no tamanho declarado. Pular 44 fixos lê metadado como se fosse som.
+
+### Ouvir os dois lados
+
+O microfone traz só você. O que as outras pessoas dizem sai pelos alto-falantes, e
+capturar isso exige o **loopback do sistema**: `getDisplayMedia` no renderer, com o
+main autorizando por `setDisplayMediaRequestHandler` e `audio: 'loopback'`. Só funciona
+no Windows, que é o único alvo.
+
+Até a sprint 8 o modo reunião gravava **apenas o microfone** — metade da conversa, sem
+nada na tela dizendo isso.
+
+- **`audio: 'loopback'`, não `loopbackWithMute`.** A segunda emudeceria a reunião para
+  quem está ouvindo.
+- **O pedido leva `video: true` porque o Chromium recusa `getDisplayMedia` sem vídeo.**
+  A faixa é descartada no renderer assim que chega — manter uma captura de tela viva
+  durante quarenta minutos seria absurdo.
+- **O cancelamento de eco do microfone é obrigatório aqui.** Sem ele o microfone capta
+  os alto-falantes, e a fala das outras pessoas apareceria nas DUAS faixas, duplicada
+  no texto final.
+- **As faixas ficam separadas, não somadas.** Somar é mais simples e produz um monólogo
+  em que ninguém sabe quem assumiu qual pendência — que é justamente o que a
+  estruturação por tópicos precisa saber.
+
+O `fullText` monta o **diálogo**: trechos seguidos do mesmo falante viram uma linha
+(são fatias de fala contínua), e a quebra acontece quando o falante muda. Sessão de um
+falante só não ganha rótulo, senão um ditado longo viraria "Você: …" sem ninguém do
+outro lado.
+
+**Se o loopback falhar, a reunião continua com o microfone** e a tela avisa na hora —
+o renderer reporta no início, não no primeiro trecho. Esperar o primeiro trecho seriam
+vinte segundos, e se o loopback tivesse falhado o aviso nunca chegaria.
+
+Migração 2 acrescentou `speaker` em `session_chunks`, com default `self`: todo trecho
+gravado antes dela veio do microfone, porque o áudio do sistema nem era capturado.
 
 ### Modo reunião
 

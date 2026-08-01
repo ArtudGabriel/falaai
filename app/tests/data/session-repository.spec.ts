@@ -6,9 +6,11 @@ import {
 import { createTestDatabase } from '../helpers/test-database'
 
 let repo: SessionRepository
+let db: ReturnType<typeof createTestDatabase>
 
 beforeEach(() => {
-  repo = createSessionRepository(createTestDatabase())
+  db = createTestDatabase()
+  repo = createSessionRepository(db)
 })
 
 describe('open', () => {
@@ -176,5 +178,79 @@ describe('list, rename e remove', () => {
 
   it('respeita o teto de paginação', () => {
     expect(repo.list({ pageSize: 9999 }).pageSize).toBe(100)
+  })
+})
+
+describe('quem falou cada trecho', () => {
+  it('o default é o microfone', () => {
+    const s = repo.open()
+    const c = repo.appendChunk(s.id, 'eu falei')
+
+    expect(c?.speaker).toBe('self')
+  })
+
+  it('o áudio do sistema é gravado como "others"', () => {
+    const s = repo.open()
+    const c = repo.appendChunk(s.id, 'eles falaram', 'others')
+
+    expect(c?.speaker).toBe('others')
+  })
+
+  it('valor estranho no banco vira "self", não vaza para a tela', () => {
+    // Um banco mexido à mão não pode produzir um rótulo que a interface não sabe
+    // desenhar.
+    const s = repo.open()
+    repo.appendChunk(s.id, 'oi')
+    db.exec("UPDATE session_chunks SET speaker = 'marciano' WHERE id = 1")
+
+    expect(repo.chunks(s.id)[0]?.speaker).toBe('self')
+  })
+})
+
+describe('o texto da reunião como diálogo', () => {
+  it('trechos seguidos do MESMO falante viram uma linha só', () => {
+    // São fatias de uma fala contínua. Quebrar entre elas inventaria pausa que
+    // não houve.
+    const s = repo.open()
+    repo.appendChunk(s.id, 'primeira parte', 'self')
+    repo.appendChunk(s.id, 'segunda parte', 'self')
+    repo.appendChunk(s.id, 'resposta deles', 'others')
+
+    expect(repo.fullText(s.id)).toBe('Você: primeira parte segunda parte\nReunião: resposta deles')
+  })
+
+  it('a quebra acontece quando o falante MUDA', () => {
+    const s = repo.open()
+    repo.appendChunk(s.id, 'a', 'self')
+    repo.appendChunk(s.id, 'b', 'others')
+    repo.appendChunk(s.id, 'c', 'self')
+
+    expect(repo.fullText(s.id).split('\n')).toHaveLength(3)
+  })
+
+  it('sessão de um falante só NÃO ganha rótulo', () => {
+    // Um ditado longo gravado como reunião viraria "Você: ..." sem ninguém do
+    // outro lado, e o rótulo só atrapalha quem for copiar.
+    const s = repo.open()
+    repo.appendChunk(s.id, 'só eu', 'self')
+    repo.appendChunk(s.id, 'falando', 'self')
+
+    expect(repo.fullText(s.id)).toBe('só eu falando')
+  })
+
+  it('a ordem dos trechos é preservada na conversa', () => {
+    const s = repo.open()
+    for (const [texto, quem] of [['um', 'self'], ['dois', 'others'], ['três', 'self']] as const) {
+      repo.appendChunk(s.id, texto, quem)
+    }
+
+    const linhas = repo.fullText(s.id).split('\n')
+    expect(linhas[0]).toContain('um')
+    expect(linhas[1]).toContain('dois')
+    expect(linhas[2]).toContain('três')
+  })
+
+  it('sessão vazia continua devolvendo string vazia', () => {
+    expect(repo.fullText(repo.open().id)).toBe('')
   })
 })

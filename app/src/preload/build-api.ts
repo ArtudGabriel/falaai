@@ -101,7 +101,8 @@ export function buildApi(transport: Transport): FalaApi {
       cancel: () => transport.send(S['signal.cancel']),
       dismiss: () => transport.send(S['signal.dismiss']),
       undo: () => transport.send(S['signal.undo']),
-      sendAudioChunk: (pcm16) => transport.send(S['signal.sendAudioChunk'], pcm16),
+      sendAudioChunk: (wav, speaker) => transport.send(S['signal.sendAudioChunk'], wav, speaker),
+      reportCapture: (hearingOthers) => transport.send(S['signal.reportCapture'], hearingOthers),
       sendAudio: (webm) => transport.send(S['signal.sendAudio'], webm)
     },
 

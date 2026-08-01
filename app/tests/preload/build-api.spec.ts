@@ -71,7 +71,8 @@ describe('cobertura — a outra metade da guarda contra deriva', () => {
     api.signal.cancel()
     api.signal.dismiss()
     api.signal.undo()
-    api.signal.sendAudioChunk(new ArrayBuffer(4))
+    api.signal.sendAudioChunk(new ArrayBuffer(4), 'self')
+    api.signal.reportCapture(true)
     api.signal.sendAudio(new ArrayBuffer(4))
 
     expect(sent.map((s) => s.channel).sort()).toEqual(Object.values(SEND_CHANNELS).sort())
@@ -108,8 +109,10 @@ describe('argumentos atravessam na ordem', () => {
   it('o áudio é repassado sem cópia', () => {
     const { transport, sent } = makeTransport()
     const buffer = new ArrayBuffer(16)
-    buildApi(transport).signal.sendAudioChunk(buffer)
+    buildApi(transport).signal.sendAudioChunk(buffer, 'others')
     expect(sent[0]?.args[0]).toBe(buffer)
+    // O falante viaja junto: sem ele o main não sabe de qual fonte veio a fatia.
+    expect(sent[0]?.args[1]).toBe('others')
   })
 })
 

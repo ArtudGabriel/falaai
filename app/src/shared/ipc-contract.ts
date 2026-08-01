@@ -36,7 +36,7 @@ import type {
   SnippetPatch,
   SnippetQuery
 } from '../data/snippet-repository'
-import type { Session, SessionQuery } from '../data/session-repository'
+import type { Session, SessionQuery, Speaker } from '../data/session-repository'
 import type { Page } from '../data/pagination'
 import type { EngineDisplay } from '../core/engines/engine-registry'
 import type { QuotaState } from '../core/engines/quota'
@@ -120,6 +120,14 @@ export interface MeetingSnapshot {
   readonly chunks: number
   /** O último trecho, para a tela mostrar que está andando. */
   readonly lastText: string
+  /**
+   * O áudio do sistema está sendo capturado?
+   *
+   * `false` significa que só o microfone está entrando — a reunião vai gravar
+   * apenas o que VOCÊ disser. A tela precisa avisar enquanto dá tempo de
+   * corrigir, não depois de quarenta minutos.
+   */
+  readonly hearingOthers: boolean
 }
 
 export type MeetingState =
@@ -237,7 +245,15 @@ export interface SignalApi {
    * e decidir isso pelo estado da sessão faria o mesmo canal significar coisas
    * opostas conforme o momento.
    */
-  sendAudioChunk(wav: ArrayBuffer): void
+  sendAudioChunk(wav: ArrayBuffer, speaker: Speaker): void
+  /**
+   * Avisa, LOGO NO INÍCIO, se o áudio do sistema foi aberto.
+   *
+   * Sem isto o main só descobriria no primeiro trecho do outro lado — vinte
+   * segundos depois, e nunca, se o loopback tiver falhado. A pessoa gravaria
+   * quarenta minutos de meia conversa e descobriria no fim.
+   */
+  reportCapture(hearingOthers: boolean): void
   /** O ditado curto inteiro, em WAV 16 kHz mono. */
   sendAudio(wav: ArrayBuffer): void
 }
@@ -318,6 +334,7 @@ export const SEND_CHANNELS = {
   'signal.dismiss': 'signal:dismiss',
   'signal.undo': 'signal:undo',
   'signal.sendAudioChunk': 'signal:audio-chunk',
+  'signal.reportCapture': 'signal:report-capture',
   'signal.sendAudio': 'signal:audio'
 } as const
 

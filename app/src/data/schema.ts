@@ -148,6 +148,24 @@ export const MIGRATIONS: readonly Migration[] = [
         value TEXT
       );
     `
+  },
+  {
+    version: 2,
+    name: 'quem-falou-no-trecho',
+    sql: `
+      -- QUEM FALOU CADA TRECHO DA REUNIÃO.
+      --
+      -- Numa reunião há duas fontes: o microfone (você) e o áudio do sistema (as
+      -- outras pessoas, saindo pelos alto-falantes). Sem esta coluna a
+      -- transcrição vira um monólogo em que ninguém sabe quem assumiu qual
+      -- pendência — e é justamente isso que a estruturação por tópicos precisa.
+      --
+      -- 'self' é o default porque todo trecho gravado ANTES desta migração veio
+      -- do microfone: naquela versão o áudio do sistema nem era capturado. É a
+      -- resposta correta para os dados que já existem, não um chute.
+      ALTER TABLE session_chunks
+        ADD COLUMN speaker TEXT NOT NULL DEFAULT 'self';
+    `
   }
 ]
 

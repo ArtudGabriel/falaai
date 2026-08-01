@@ -15,6 +15,15 @@ import { buildPage, resolvePage, type Page, type PageRequest } from './paginatio
 
 export type SessionStatus = 'open' | 'closed' | 'discarded'
 
+/**
+ * De onde veio o trecho.
+ *
+ * `self` é o microfone — você. `others` é o áudio do sistema, ou seja, o que as
+ * outras pessoas disseram e saiu pelos alto-falantes. Sem essa distinção a
+ * transcrição vira um monólogo em que ninguém sabe quem assumiu qual pendência.
+ */
+export type Speaker = 'self' | 'others'
+
 export interface Session {
   readonly id: number
   readonly title: string | null
@@ -31,6 +40,7 @@ export interface SessionChunk {
   readonly position: number
   readonly text: string
   readonly offsetMs: number
+  readonly speaker: Speaker
   readonly createdAt: string
 }
 
@@ -59,6 +69,7 @@ interface RawChunk {
   position: number
   text: string
   offset_ms: number
+  speaker: string
   created_at: string
 }
 
@@ -83,6 +94,9 @@ function toChunk(row: RawChunk): SessionChunk {
     position: row.position,
     text: row.text,
     offsetMs: Number(row.offset_ms),
+    // Valor desconhecido vira `self` em vez de vazar para a interface: um banco
+    // mexido à mão não pode produzir um rótulo que a tela não sabe desenhar.
+    speaker: row.speaker === 'others' ? 'others' : 'self',
     createdAt: row.created_at
   }
 }
@@ -92,7 +106,7 @@ export interface SessionRepository {
   findById(id: number): Session | null
   /** Sessões que ficaram abertas — o caminho de recuperação depois de uma queda. */
   openSessions(): Session[]
-  appendChunk(sessionId: number, text: string, offsetMs?: number): SessionChunk | null
+  appendChunk(sessionId: number, text: string, speaker?: Speaker, offsetMs?: number): SessionChunk | null
   chunks(sessionId: number): SessionChunk[]
   /** Trechos juntos, na ordem. Junta com espaço: cada trecho é fatia de fala contínua. */
   fullText(sessionId: number): string
@@ -127,7 +141,12 @@ export function createSessionRepository(db: SqlDatabase): SessionRepository {
     return rows.map(toSession)
   }
 
-  function appendChunk(sessionId: number, text: string, offsetMs = 0): SessionChunk | null {
+  function appendChunk(
+    sessionId: number,
+    text: string,
+    speaker: Speaker = 'self',
+    offsetMs = 0
+  ): SessionChunk | null {
     const trimmed = (text ?? '').trim()
     // Trecho vazio não entra: o motor devolve string vazia em silêncio, e gravar
     // isso encheria a sessão de linhas que não somam nada ao texto final.
@@ -145,8 +164,8 @@ export function createSessionRepository(db: SqlDatabase): SessionRepository {
     const position = Number(row.last) + 1
 
     const info = db
-      .prepare('INSERT INTO session_chunks (session_id, position, text, offset_ms) VALUES (?, ?, ?, ?)')
-      .run(sessionId, position, trimmed, Math.max(0, offsetMs))
+      .prepare('INSERT INTO session_chunks (session_id, position, text, offset_ms, speaker) VALUES (?, ?, ?, ?, ?)')
+      .run(sessionId, position, trimmed, Math.max(0, offsetMs), speaker)
 
     const saved = db
       .prepare('SELECT * FROM session_chunks WHERE id = ?')
@@ -161,14 +180,38 @@ export function createSessionRepository(db: SqlDatabase): SessionRepository {
     return rows.map(toChunk)
   }
 
+  /**
+   * O texto da reunião como DIÁLOGO.
+   *
+   * Trechos seguidos do mesmo falante são juntados com espaço — são fatias de
+   * uma fala contínua, e quebrar linha entre elas inventaria pausa que não
+   * houve. A quebra acontece quando o falante MUDA, que é a única estrutura que
+   * de fato aconteceu.
+   *
+   * Esse formato é o que permite a estruturação por tópicos dizer quem assumiu
+   * o quê. Um bloco corrido não tem essa informação para dar.
+   */
   function fullText(sessionId: number): string {
-    // Espaço e não quebra de linha: cada trecho é uma fatia de fala contínua,
-    // não um parágrafo. Quebrar linha entre eles inventaria estrutura que a
-    // pessoa não ditou.
-    return chunks(sessionId)
-      .map((chunk) => chunk.text)
-      .join(' ')
-      .replace(/\s+/g, ' ')
+    const linhas: Array<{ speaker: Speaker; texto: string[] }> = []
+
+    for (const chunk of chunks(sessionId)) {
+      const ultima = linhas.at(-1)
+      if (ultima !== undefined && ultima.speaker === chunk.speaker) ultima.texto.push(chunk.text)
+      else linhas.push({ speaker: chunk.speaker, texto: [chunk.text] })
+    }
+
+    // Sessão de um falante só não ganha rótulo: um ditado longo gravado como
+    // reunião viraria "Você: ..." sem ninguém do outro lado, e o rótulo só
+    // atrapalharia quem for copiar o texto.
+    const umFalanteSo = new Set(linhas.map((l) => l.speaker)).size <= 1
+
+    return linhas
+      .map((linha) => {
+        const texto = linha.texto.join(' ').replace(/\s+/g, ' ').trim()
+        if (umFalanteSo) return texto
+        return `${linha.speaker === 'self' ? 'Você' : 'Reunião'}: ${texto}`
+      })
+      .join('\n')
       .trim()
   }
 

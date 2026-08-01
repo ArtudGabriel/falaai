@@ -22,7 +22,7 @@ interface Ajustes {
 function montar(ajustes: Ajustes = {}) {
   const emitidos: MeetingState[] = []
   const despachados: string[] = []
-  const gravados: Array<{ id: number; text: string }> = []
+  const gravados: Array<{ id: number; text: string; speaker: string }> = []
   const fechadas: Array<{ id: number; durationMs: number }> = []
   const descartadas: number[] = []
   let proximoId = 10
@@ -30,7 +30,7 @@ function montar(ajustes: Ajustes = {}) {
 
   const ctrl = createMeetingController({
     openSession: () => ({ id: proximoId++ }),
-    appendChunk: (id, text) => gravados.push({ id, text }),
+    appendChunk: (id, text, speaker) => gravados.push({ id, text, speaker }),
     closeSession: (id, durationMs) => fechadas.push({ id, durationMs }),
     discardSession: (id) => descartadas.push(id),
     transcribe: async () => {
@@ -84,7 +84,7 @@ describe('começar e encerrar', () => {
   it('encerrar fecha a sessão com a duração falada', async () => {
     const c = montar()
     c.ctrl.onStart(snapshot(0))
-    c.ctrl.submitChunk(AUDIO)
+    c.ctrl.submitChunk(AUDIO, 'self')
     await c.assentar()
     c.ctrl.onFinish(snapshot(125_000))
 
@@ -109,12 +109,15 @@ describe('os trechos', () => {
   it('transcreve e grava, contando', async () => {
     const c = montar()
     c.ctrl.onStart(snapshot(0))
-    c.ctrl.submitChunk(AUDIO)
+    c.ctrl.submitChunk(AUDIO, 'self')
     await c.assentar()
-    c.ctrl.submitChunk(AUDIO)
+    c.ctrl.submitChunk(AUDIO, 'self')
     await c.assentar()
 
-    expect(c.gravados).toEqual([{ id: 10, text: 'trecho 0' }, { id: 10, text: 'trecho 1' }])
+    expect(c.gravados).toEqual([
+      { id: 10, text: 'trecho 0', speaker: 'self' },
+      { id: 10, text: 'trecho 1', speaker: 'self' }
+    ])
     expect(c.ctrl.state()).toMatchObject({ meeting: { chunks: 2, lastText: 'trecho 1' } })
   })
 
@@ -123,7 +126,7 @@ describe('os trechos', () => {
     // resultado inteiro; aqui são vinte segundos de quarenta minutos.
     const c = montar({ explodeNaTranscricao: true })
     c.ctrl.onStart(snapshot(0))
-    c.ctrl.submitChunk(AUDIO)
+    c.ctrl.submitChunk(AUDIO, 'self')
     await c.assentar()
 
     expect(c.ctrl.isRunning()).toBe(true)
@@ -134,7 +137,7 @@ describe('os trechos', () => {
   it('resultado sem sucesso também não derruba nem grava', async () => {
     const c = montar({ resultados: [{ ok: false, reason: 'cota esgotada', attempts: [] }] })
     c.ctrl.onStart(snapshot(0))
-    c.ctrl.submitChunk(AUDIO)
+    c.ctrl.submitChunk(AUDIO, 'self')
     await c.assentar()
 
     expect(c.gravados).toEqual([])
@@ -145,7 +148,7 @@ describe('os trechos', () => {
     // Uma reunião com pausas longas encheria o histórico de linhas vazias.
     const c = montar({ resultados: [sucesso('   ')] })
     c.ctrl.onStart(snapshot(0))
-    c.ctrl.submitChunk(AUDIO)
+    c.ctrl.submitChunk(AUDIO, 'self')
     await c.assentar()
 
     expect(c.gravados).toEqual([])
@@ -154,7 +157,7 @@ describe('os trechos', () => {
 
   it('trecho que chega fora de reunião é descartado sem transcrever', async () => {
     const c = montar()
-    c.ctrl.submitChunk(AUDIO)
+    c.ctrl.submitChunk(AUDIO, 'self')
     await c.assentar()
 
     expect(c.chamadas()).toBe(0)
@@ -168,10 +171,10 @@ describe('os trechos', () => {
     const c = montar()
     c.ctrl.onStart(snapshot(0))
     c.ctrl.onPause(snapshot(10_000))
-    c.ctrl.submitChunk(AUDIO)
+    c.ctrl.submitChunk(AUDIO, 'self')
     await c.assentar()
 
-    expect(c.gravados).toEqual([{ id: 10, text: 'trecho 0' }])
+    expect(c.gravados).toEqual([{ id: 10, text: 'trecho 0', speaker: 'self' }])
   })
 
   it('trecho que termina DEPOIS do encerramento não reabre a sessão', async () => {
@@ -179,7 +182,7 @@ describe('os trechos', () => {
     // agora escreveria numa linha já fechada.
     const c = montar()
     c.ctrl.onStart(snapshot(0))
-    c.ctrl.submitChunk(AUDIO)
+    c.ctrl.submitChunk(AUDIO, 'self')
     c.ctrl.onFinish(snapshot(5_000))
     await c.assentar()
 
@@ -189,7 +192,7 @@ describe('os trechos', () => {
   it('a duração informada ao motor é a do intervalo de recorte', async () => {
     const c = montar()
     c.ctrl.onStart(snapshot(0))
-    c.ctrl.submitChunk(AUDIO)
+    c.ctrl.submitChunk(AUDIO, 'self')
     await c.assentar()
 
     expect(CHUNK_INTERVAL_MS).toBeGreaterThan(0)
@@ -229,12 +232,71 @@ describe('o que a tela recebe', () => {
   it('todo passo empurra um estado novo', async () => {
     const c = montar()
     c.ctrl.onStart(snapshot(0))
-    c.ctrl.submitChunk(AUDIO)
+    c.ctrl.submitChunk(AUDIO, 'self')
     await c.assentar()
     c.ctrl.onPause(snapshot(20_000))
     c.ctrl.onResume(snapshot(20_000))
     c.ctrl.onFinish(snapshot(40_000))
 
     expect(c.fases()).toEqual(['recording', 'recording', 'paused', 'recording', 'off'])
+  })
+})
+
+describe('ouvir o outro lado', () => {
+  it('começa assumindo que NÃO ouve — só o renderer sabe', () => {
+    // Quem abre o loopback é o renderer, e ele pode falhar. Assumir que sim
+    // faria a tela esconder o aviso justamente quando ele importa.
+    const c = montar()
+    c.ctrl.onStart(snapshot(0))
+
+    expect(c.ctrl.state()).toMatchObject({ meeting: { hearingOthers: false } })
+  })
+
+  it('o renderer avisa e o estado muda', () => {
+    const c = montar()
+    c.ctrl.onStart(snapshot(0))
+    c.ctrl.reportCapture(true)
+
+    expect(c.ctrl.state()).toMatchObject({ meeting: { hearingOthers: true } })
+  })
+
+  it('o aviso empurra estado para a tela na hora', () => {
+    // Esperar o primeiro trecho seriam vinte segundos — e, se o loopback tiver
+    // falhado, o aviso nunca chegaria.
+    const c = montar()
+    c.ctrl.onStart(snapshot(0))
+    const antes = c.emitidos.length
+    c.ctrl.reportCapture(true)
+
+    expect(c.emitidos.length).toBe(antes + 1)
+  })
+
+  it('aviso fora de reunião não publica nada', () => {
+    const c = montar()
+    c.ctrl.reportCapture(true)
+
+    expect(c.emitidos).toEqual([])
+    expect(c.ctrl.state()).toEqual({ phase: 'off' })
+  })
+
+  it('cada reunião recomeça do zero', () => {
+    // Sem reiniciar, a segunda reunião herdaria o "ouvindo" da primeira e
+    // esconderia o aviso mesmo com o loopback caído.
+    const c = montar()
+    c.ctrl.onStart(snapshot(0))
+    c.ctrl.reportCapture(true)
+    c.ctrl.onFinish(snapshot(1000))
+
+    c.ctrl.onStart(snapshot(0))
+    expect(c.ctrl.state()).toMatchObject({ meeting: { hearingOthers: false } })
+  })
+
+  it('o trecho do outro lado é gravado com o falante certo', () => {
+    const c = montar()
+    c.ctrl.onStart(snapshot(0))
+    c.ctrl.submitChunk(AUDIO, 'others')
+    return c.assentar().then(() => {
+      expect(c.gravados).toEqual([{ id: 10, text: 'trecho 0', speaker: 'others' }])
+    })
   })
 })

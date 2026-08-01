@@ -1,4 +1,4 @@
-import { app, clipboard, ipcMain, Notification, safeStorage } from 'electron'
+import { app, clipboard, desktopCapturer, ipcMain, Notification, safeStorage, session as electronSession } from 'electron'
 import { spawn } from 'node:child_process'
 import { accessSync, constants, createWriteStream, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -57,6 +57,33 @@ function rendererUrl(page: 'signal' | 'panel'): string {
 }
 
 app.whenReady().then(() => {
+  // AUTORIZA O ÁUDIO DO SISTEMA.
+  //
+  // Sem este handler o `getDisplayMedia` do renderer é recusado de saída, e a
+  // reunião grava só o microfone — ou seja, só metade da conversa.
+  //
+  // `audio: 'loopback'` captura o que sai pelos alto-falantes SEM silenciá-los;
+  // a variante `loopbackWithMute` emudeceria a reunião para quem está ouvindo.
+  // Só funciona no Windows, que é o único alvo do app.
+  //
+  // O vídeo é pedido porque o Chromium recusa um `getDisplayMedia` sem ele. A
+  // faixa é descartada no renderer assim que chega — ver `audio/capture.ts`.
+  electronSession.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
+    desktopCapturer.getSources({ types: ['screen'] })
+      .then((sources) => {
+        const tela = sources[0]
+        if (tela === undefined) {
+          // Sem tela para oferecer não há como montar o pedido. Recusar é melhor
+          // que devolver algo inválido: o renderer trata a recusa e segue com o
+          // microfone.
+          callback({})
+          return
+        }
+        callback({ video: tela, audio: 'loopback' })
+      })
+      .catch(() => callback({}))
+  })
+
   const db = openDatabase(databasePath())
 
   const dictations = createDictationRepository(db)
@@ -212,7 +239,7 @@ app.whenReady().then(() => {
     openSession: () => sessions.open({
       engine: settings.getString('engineId', DEFAULT_SETTINGS.engineId)
     }),
-    appendChunk: (sessionId, text) => { sessions.appendChunk(sessionId, text) },
+    appendChunk: (sessionId, text, speaker) => { sessions.appendChunk(sessionId, text, speaker) },
     closeSession: (sessionId, durationMs) => { sessions.close(sessionId, durationMs) },
     discardSession: (sessionId) => { sessions.discard(sessionId) },
     transcribe: (input) => transcription.transcribe(input),
@@ -414,7 +441,8 @@ app.whenReady().then(() => {
       if (text !== null) clipboard.writeText(text)
       signalWindow.hide()
     },
-    audioChunk: (wav) => meeting.submitChunk(new Uint8Array(wav)),
+    audioChunk: (wav, speaker) => meeting.submitChunk(new Uint8Array(wav), speaker),
+    reportCapture: (ouvindo) => meeting.reportCapture(ouvindo),
     audio: (webm) => dictation.submitAudio(new Uint8Array(webm))
   })
 

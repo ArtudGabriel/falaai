@@ -210,6 +210,17 @@ function LiveMeeting({ state }: { state: MeetingState }) {
         </span>
       </div>
 
+      {/* O AVISO QUE EVITA PERDER UMA REUNIÃO INTEIRA.
+          Sem o áudio do sistema, só a sua voz é gravada. Descobrir isso no fim
+          de quarenta minutos não tem conserto; aqui ainda dá tempo. */}
+      {!state.meeting.hearingOthers && (
+        <span className="live-alerta" role="alert">
+          Só o seu microfone está sendo gravado — o áudio da reunião não foi
+          capturado. Encerre e comece de novo, ou siga sabendo que só a sua fala
+          entra no texto.
+        </span>
+      )}
+
       <div className="live-actions">
         <button
           type="button"

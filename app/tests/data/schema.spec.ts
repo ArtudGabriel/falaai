@@ -167,3 +167,61 @@ describe('garantias do schema', () => {
     expect(String(row.created_at)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
   })
 })
+
+describe('atualizar um banco que já existe', () => {
+  // O caso que dói é este, não o banco novo: quem já usava o app tem dados, e uma
+  // migração que só funciona do zero quebra na máquina de quem mais confiou no
+  // programa. `migrate` recebe a lista por parâmetro justamente para permitir
+  // parar numa versão antiga e depois seguir.
+
+  function ateVersao(versao: number) {
+    const driver = open()
+    migrate(driver, MIGRATIONS.filter((m) => m.version <= versao))
+    return driver
+  }
+
+  it('parar na v1 e depois subir aplica só o que falta', () => {
+    const d = ateVersao(1)
+    expect(d.pragma('user_version', { simple: true })).toBe(1)
+
+    const r = migrate(d)
+    expect(r.from).toBe(1)
+    expect(r.to).toBe(TARGET_VERSION)
+    expect(r.applied).toEqual(['2: quem-falou-no-trecho'])
+  })
+
+  it('OS DADOS SOBREVIVEM à atualização', () => {
+    // Uma migração que recria a tabela em vez de alterá-la passaria em todo teste
+    // de schema e apagaria o histórico de quem atualizou.
+    const d = ateVersao(1)
+    d.raw.exec("INSERT INTO sessions (title, status) VALUES ('reunião antiga', 'closed')")
+    d.raw.exec("INSERT INTO session_chunks (session_id, position, text) VALUES (1, 0, 'texto de antes')")
+
+    migrate(d)
+
+    const linha = d.raw.prepare('SELECT text, speaker FROM session_chunks WHERE id = 1').get()
+    expect(linha).toMatchObject({ text: 'texto de antes' })
+  })
+
+  it('trecho gravado antes da migração fica como "self"', () => {
+    // Naquela versão o áudio do sistema nem era capturado: tudo que existe veio
+    // do microfone. É a resposta correta para os dados antigos, não um chute.
+    const d = ateVersao(1)
+    d.raw.exec("INSERT INTO sessions (title, status) VALUES ('antiga', 'closed')")
+    d.raw.exec("INSERT INTO session_chunks (session_id, position, text) VALUES (1, 0, 'oi')")
+
+    migrate(d)
+
+    const linha = d.raw.prepare('SELECT speaker FROM session_chunks WHERE id = 1').get()
+    expect(linha).toMatchObject({ speaker: 'self' })
+  })
+
+  it('a coluna nova aceita o outro falante', () => {
+    const d = migrated()
+    d.raw.exec("INSERT INTO sessions (title, status) VALUES ('nova', 'open')")
+    d.raw.exec("INSERT INTO session_chunks (session_id, position, text, speaker) VALUES (1, 0, 'eles', 'others')")
+
+    const linha = d.raw.prepare('SELECT speaker FROM session_chunks WHERE id = 1').get()
+    expect(linha).toMatchObject({ speaker: 'others' })
+  })
+})
