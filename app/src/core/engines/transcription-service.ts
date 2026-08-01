@@ -13,6 +13,7 @@ import type { VocabularyTerm } from '../text/vocabulary'
 import { buildVocabularyPrompt } from '../text/vocabulary'
 import type { EngineConfig, EngineRegistry, TranscribeContext } from './engine-registry'
 import type { QuotaState } from './quota'
+import { frames, pcm16FromWav } from './wav-pcm'
 
 export type DictationMode = 'dictation' | 'longform'
 
@@ -93,6 +94,15 @@ function describe(thrown: unknown): string {
   return text === '' ? 'falha sem mensagem' : text
 }
 
+/**
+ * Amostras por quadro ao alimentar um motor de streaming.
+ *
+ * 4096 a 16 kHz são ~256 ms. Mandar o ditado inteiro num quadro só arrisca o
+ * limite de tamanho de mensagem do WebSocket, que devolve uma desconexão sem
+ * explicação; quadros muito pequenos multiplicam o custo por mensagem sem ganho.
+ */
+const STREAM_FRAME_SAMPLES = 4096
+
 export function createTranscriptionService(ports: TranscriptionPorts) {
   /**
    * Contexto que o motor recebe: idioma e o prompt de viés montado a partir do
@@ -115,11 +125,24 @@ export function createTranscriptionService(ports: TranscriptionPorts) {
         const result = await instance.transcribe(request.audio, contextFor())
         return result.text
       }
-      // Motor de streaming acionado no caminho de lote: o áudio já acabou, então
-      // abrimos, mandamos nada e fechamos. Os adaptadores reais alimentam o
-      // streaming durante a fala; isto é a saída para quando esse caminho não
-      // aconteceu (o usuário trocou de motor no meio, por exemplo).
+      // MOTOR DE STREAMING NO CAMINHO DE LOTE.
+      //
+      // Este é o único caminho que existe hoje: o renderer entrega o ditado
+      // inteiro de uma vez, não alimenta o motor durante a fala.
+      //
+      // A primeira versão abria e fechava sem mandar nada, com um comentário
+      // dizendo que os adaptadores reais alimentariam o streaming — o que nunca
+      // acontecia. O resultado era transcrição VAZIA, vazio conta como sucesso, e
+      // o ditado sumia sem erro e sem cair para o motor seguinte. Escolher o
+      // Gemini simplesmente fazia nada aparecer.
       await instance.open(contextFor())
+
+      const pcm = pcm16FromWav(request.audio)
+      if (pcm === null) {
+        throw new Error('o áudio não está em WAV PCM 16 bits — este motor não consegue lê-lo')
+      }
+      for (const frame of frames(pcm.samples, STREAM_FRAME_SAMPLES)) instance.push(frame)
+
       const result = await instance.close()
       return result.text
     } finally {

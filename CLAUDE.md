@@ -128,8 +128,10 @@ testar o núcleo inteiro sem Electron e o que deixaria a fundação trocável.
 
 ## Integrações
 
-- **Google Gemini Live** — WebSocket `bidiGenerateContent`, transcrição em tempo real.
-  BYOK: a chave é do usuário, guardada com `safeStorage` (DPAPI).
+- **Google Gemini** — HTTP, API de interações (`/v1beta/interactions`), modelo
+  `gemini-3.6-flash`. Manda o WAV inline e recebe `output_text`. BYOK: a chave é do
+  usuário, guardada com `safeStorage` (DPAPI) e enviada no cabeçalho `x-goog-api-key`.
+  **Nunca na URL** — query string vaza em log de proxy e em relatório de erro.
 - **whisper.cpp** — binário local, servidor HTTP em `127.0.0.1:8971`. Fallback
   Vulkan → BLAS → CPU. Buscar os binários: `npm run whisper` (não são versionados).
 - **ffmpeg — NÃO usamos.** A conversão webm → WAV 16 kHz mono acontece no renderer,
@@ -273,9 +275,37 @@ Fala.AI vive de mandar `Ctrl+V` para a janela de outro programa.
 | 6a | Captação em PCM cru (sem MediaRecorder, sem webm) | ✔ |
 | 6b | Modo reunião: motor, bandeja e persistência | ✔ |
 | 6c | Modo reunião: tela, pausa visível e recuperação | ✔ |
+| 7 | Motor Gemini: de WebSocket para HTTP em lote | ✔ |
 
 Antes dela vieram: núcleo em TypeScript, camada de dados (7 tabelas), contrato de
 IPC e janela de Preferências.
+
+### O motor remoto
+
+Ele era `mode: 'streaming'` sobre a Live API por WebSocket. Dois defeitos, os dois
+achados conferindo o protocolo contra a documentação em vez de confiar no que estava
+escrito:
+
+- **`speechState` não existe na API.** Metade da condição que decidia "a fala acabou"
+  comparava um campo fantasma com uma string.
+- **O serviço abria e fechava um motor de streaming SEM MANDAR O ÁUDIO.** Escolher o
+  Gemini fazia todo ditado voltar vazio — e vazio conta como sucesso, então o ditado
+  sumia sem erro e sem cair para o motor local. Nenhum teste exercitava esse caminho,
+  e foi por isso que sobreviveu.
+
+A Live API é para CONVERSA em tempo real, e o acesso aqui é em lote: quando o motor é
+chamado o áudio já acabou. Pagava-se handshake, gestão de turno e uma instrução de
+sistema pedindo ao modelo que ficasse calado — sem usar nada disso. A API de interações
+aceita `audio/wav` direto, que é o que o app já produz.
+
+O serviço continua sabendo alimentar um motor de streaming (`pcm16FromWav` + quadros de
+4096 amostras), agora corretamente. **Nenhum motor usa esse caminho hoje** — ele deixou
+de estar silenciosamente errado, o que é diferente de estar em uso.
+
+**O cabeçalho de leitura do WAV não tem 44 bytes sempre.** Essa é a forma mínima; um
+arquivo de outro programa traz blocos extras (`LIST`, `fact`) antes do `data`, e os
+blocos são alinhados em 2 — um de tamanho ímpar carrega um byte de preenchimento que
+não conta no tamanho declarado. Pular 44 fixos lê metadado como se fosse som.
 
 ### Modo reunião
 

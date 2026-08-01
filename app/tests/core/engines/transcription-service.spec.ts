@@ -305,3 +305,125 @@ describe('recursos do motor são liberados', () => {
     expect(dispose).toHaveBeenCalledOnce()
   })
 })
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Motores de streaming
+//
+// Nenhum teste exercitava este caminho, e foi por isso que o defeito abaixo
+// sobreviveu: o serviço abria e fechava o motor SEM MANDAR O ÁUDIO. A
+// transcrição voltava vazia, vazio conta como sucesso, e o ditado sumia sem erro
+// e sem cair para o motor seguinte.
+
+/** WAV PCM 16 mono mínimo, com as amostras pedidas. */
+function wav(amostras: number[], sampleRate = 16000): Uint8Array {
+  const dados = amostras.length * 2
+  const buffer = new ArrayBuffer(44 + dados)
+  const view = new DataView(buffer)
+  const texto = (off: number, s: string): void => {
+    for (let i = 0; i < s.length; i += 1) view.setUint8(off + i, s.charCodeAt(i))
+  }
+  texto(0, 'RIFF'); view.setUint32(4, 36 + dados, true); texto(8, 'WAVE')
+  texto(12, 'fmt '); view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true)
+  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true)
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true)
+  texto(36, 'data'); view.setUint32(40, dados, true)
+  for (let i = 0; i < amostras.length; i += 1) view.setInt16(44 + i * 2, amostras[i] ?? 0, true)
+  return new Uint8Array(buffer)
+}
+
+interface Espiao {
+  readonly definition: EngineDefinition
+  readonly recebidas: number[]
+  readonly ordem: string[]
+}
+
+function fakeStreaming(id: string, texto: string, falha?: string): Espiao {
+  const recebidas: number[] = []
+  const ordem: string[] = []
+  const definition: EngineDefinition = {
+    id,
+    name: id,
+    description: 'motor de streaming de teste',
+    mode: 'streaming',
+    leavesMachine: true,
+    create: () => ({
+      mode: 'streaming',
+      open: async () => { ordem.push('open') },
+      push: (pcm) => {
+        ordem.push('push')
+        for (const amostra of pcm) recebidas.push(amostra)
+      },
+      close: async () => {
+        ordem.push('close')
+        if (falha !== undefined) throw new Error(falha)
+        return { text: texto, engineId: id }
+      },
+      dispose: async () => { ordem.push('dispose') }
+    })
+  }
+  return { definition, recebidas, ordem }
+}
+
+describe('motor de streaming pelo caminho de lote', () => {
+  it('O ÁUDIO CHEGA AO MOTOR — era o que faltava', async () => {
+    const espiao = fakeStreaming('remoto', 'bom dia')
+    const c = montar([espiao.definition], 'remoto')
+
+    const r = await createTranscriptionService(c.ports)
+      .transcribe({ audio: wav([10, -20, 30, -40]), durationMs: 3000 })
+
+    expect(espiao.recebidas).toEqual([10, -20, 30, -40])
+    // Maiúscula porque o pipeline de pós-processamento capitaliza a frase — o
+    // que interessa aqui é que o texto veio do motor, não a forma dele.
+    expect(r.ok && r.text).toBe('Bom dia')
+  })
+
+  it('a ordem é abrir, mandar, fechar, soltar', async () => {
+    const espiao = fakeStreaming('remoto', 'ok')
+    const c = montar([espiao.definition], 'remoto')
+
+    await createTranscriptionService(c.ports).transcribe({ audio: wav([1, 2]), durationMs: 1000 })
+
+    expect(espiao.ordem[0]).toBe('open')
+    expect(espiao.ordem.at(-1)).toBe('dispose')
+    expect(espiao.ordem.indexOf('push')).toBeLessThan(espiao.ordem.indexOf('close'))
+  })
+
+  it('um ditado longo vai em vários quadros, sem perder amostra', async () => {
+    // Um quadro só arriscaria o limite de tamanho de mensagem do WebSocket, que
+    // devolve desconexão sem explicação.
+    const amostras = Array.from({ length: 10_000 }, (_, i) => (i % 200) - 100)
+    const espiao = fakeStreaming('remoto', 'longo')
+    const c = montar([espiao.definition], 'remoto')
+
+    await createTranscriptionService(c.ports).transcribe({ audio: wav(amostras), durationMs: 30_000 })
+
+    expect(espiao.recebidas).toEqual(amostras)
+    expect(espiao.ordem.filter((o) => o === 'push').length).toBeGreaterThan(1)
+  })
+
+  it('áudio que não é WAV vira FALHA, não silêncio', async () => {
+    // Silêncio contaria como sucesso e o ditado sumiria sem cair para o próximo
+    // motor. Uma falha explícita é o que aciona o fallback.
+    const espiao = fakeStreaming('remoto', 'nunca chega')
+    const c = montar([espiao.definition], 'remoto')
+
+    const r = await createTranscriptionService(c.ports)
+      .transcribe({ audio: new Uint8Array([1, 2, 3]), durationMs: 1000 })
+
+    expect(r.ok).toBe(false)
+    expect(!r.ok && r.attempts[0]?.reason).toContain('WAV')
+  })
+
+  it('silêncio de verdade continua sendo sucesso', async () => {
+    const espiao = fakeStreaming('remoto', '')
+    const c = montar([espiao.definition], 'remoto')
+
+    const r = await createTranscriptionService(c.ports)
+      .transcribe({ audio: wav([]), durationMs: 500 })
+
+    expect(r.ok).toBe(true)
+    expect(r.ok && r.text).toBe('')
+  })
+})

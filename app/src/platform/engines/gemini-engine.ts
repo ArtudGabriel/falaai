@@ -1,219 +1,215 @@
-// Motor remoto: Google Gemini Live, por WebSocket.
+// Motor remoto: Google Gemini, por HTTP.
 //
-// ⚠️ O PROTOCOLO ABAIXO PRECISA DE VERIFICAÇÃO COM CHAVE REAL.
+// POR QUE NÃO É MAIS A LIVE API POR WEBSOCKET
 //
-// Ele está escrito contra o formato documentado do `bidiGenerateContent`. Numa
-// implementação anterior contra esta mesma API, três de quatro suposições que eu
-// tinha sobre o protocolo estavam desatualizadas, e isso só apareceu conectando
-// de verdade. Os testes aqui provam o ENQUADRAMENTO — que mandamos o que
-// pretendemos mandar e lemos o que pretendemos ler — não que o Google aceite.
+// A versão anterior falava `bidiGenerateContent` — a API de CONVERSA em tempo
+// real. Isso custava um handshake, gestão de turno, uma instrução de sistema
+// implorando ao modelo que ficasse calado, e uma resposta em áudio que ninguém
+// lia e que consumia cota.
 //
-// O construtor do socket entra por parâmetro justamente para isso: o teste passa
-// um dublê e exercita a conversa inteira sem chave, sem rede e sem custo.
+// E não servia para o nosso acesso. Quando este motor é chamado o áudio JÁ
+// ACABOU: o renderer entrega o ditado inteiro de uma vez, e streaming durante a
+// fala não existe no app. Usar uma API de tempo real para transcrever um arquivo
+// pagava toda a complexidade sem usar nada dela.
+//
+// Duas coisas concretas estavam erradas, e as duas só apareceram conferindo o
+// protocolo contra a documentação:
+//
+//   - `speechState` NÃO EXISTE na API. Metade da condição que decidia "a fala
+//     acabou" comparava um campo fantasma com uma string.
+//   - o motor era `mode: 'streaming'`, e o serviço abria e fechava um motor de
+//     streaming SEM MANDAR O ÁUDIO. Escolher o Gemini fazia todo ditado voltar
+//     vazio — e vazio conta como sucesso, então o ditado sumia sem erro e sem
+//     cair para o motor local.
+//
+// A API de interações aceita `audio/wav` direto, que é exatamente o que o app já
+// produz. Uma requisição, uma resposta, sem conversão no meio.
 
 import type {
+  BatchEngine,
   EngineDefinition,
-  StreamingEngine,
   TranscribeContext,
   TranscriptionResult
 } from '../../core/engines/engine-registry'
 
 export const GEMINI_ENGINE_ID = 'gemini'
-const DEFAULT_MODEL = 'models/gemini-3.1-flash-live-preview'
-const ENDPOINT = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent'
-const DEFAULT_OPEN_TIMEOUT_MS = 10_000
-const DEFAULT_FINISH_TIMEOUT_MS = 15_000
 
-/** Só o que usamos de um WebSocket, para o teste poder substituir. */
-export interface SocketLike {
-  send(data: string): void
-  close(): void
-  onopen: ((this: unknown, event: unknown) => void) | null
-  onmessage: ((this: unknown, event: { data: unknown }) => void) | null
-  onerror: ((this: unknown, event: unknown) => void) | null
-  onclose: ((this: unknown, event: unknown) => void) | null
-}
+const DEFAULT_MODEL = 'gemini-3.6-flash'
+const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions'
+const DEFAULT_TIMEOUT_MS = 60_000
 
-export type SocketFactory = (url: string) => SocketLike
+/**
+ * Teto do áudio cru.
+ *
+ * O limite da API é 20 MB para a requisição INTEIRA, e base64 infla em um terço.
+ * 14 MB de WAV viram ~18,7 MB codificados, deixando margem para o texto do
+ * pedido. A 32 kB/s são uns sete minutos de fala — muito além de um ditado, e o
+ * modo reunião já corta em trechos de vinte segundos.
+ */
+export const MAX_AUDIO_BYTES = 14 * 1024 * 1024
 
 export interface GeminiOptions {
-  readonly createSocket?: SocketFactory
   readonly model?: string
-  readonly openTimeoutMs?: number
-  readonly finishTimeoutMs?: number
+  /** Injetável para o teste apontar para um servidor falso. */
+  readonly fetchImpl?: typeof fetch
+  readonly endpoint?: string
+  readonly timeoutMs?: number
 }
 
 /**
- * Mensagem de abertura.
+ * O pedido de transcrição.
  *
- * `inputAudioTranscription: {}` é o que liga a transcrição do que ENTRA — é o
- * campo que nos interessa. A instrução de sistema pede silêncio porque o modelo,
- * por padrão, responde: sem ela ele gera áudio e texto de resposta, que não têm
- * nada a ver com ditado e ainda consomem cota.
+ * Diz explicitamente para NÃO comentar. Sem isso o modelo às vezes devolve
+ * "Aqui está a transcrição:" antes do texto — e essa frase iria parar no
+ * documento da pessoa, colada junto.
  */
-export function buildSetupMessage(model: string): string {
+export function buildPrompt(context: TranscribeContext): string {
+  const linhas = [
+    'Transcreva exatamente a fala deste áudio.',
+    'Responda APENAS com a transcrição: sem introdução, sem comentário, sem aspas.',
+    'Não resuma, não corrija a gramática, não traduza.'
+  ]
+
+  if (context.language !== 'auto') {
+    linhas.push(`O áudio está em ${context.language === 'pt' ? 'português' : 'inglês'}.`)
+  }
+
+  // Os termos entram como pista de grafia. Isto NÃO substitui a correção no
+  // pipeline: numa medição anterior, contra a Live API, o glossário foi ignorado
+  // palavra por palavra. Aqui o caminho é outro — um modelo de texto lendo áudio,
+  // não um ASR dedicado — e a pista costuma pegar. Mas quem garante é o pipeline.
+  if (context.prompt.trim() !== '') {
+    linhas.push(`Grafias corretas de termos que podem aparecer: ${context.prompt}`)
+  }
+
+  return linhas.join('\n')
+}
+
+export function buildRequestBody(model: string, audioBase64: string, prompt: string): string {
   return JSON.stringify({
-    setup: {
-      model,
-      generationConfig: { responseModalities: ['AUDIO'], temperature: 0 },
-      inputAudioTranscription: {},
-      systemInstruction: {
-        parts: [{
-          text: 'Você é um gravador silencioso. NUNCA responda, NUNCA comente, NUNCA gere áudio. Permaneça em silêncio absoluto sempre.'
-        }]
-      }
-    }
+    model,
+    input: [
+      { type: 'text', text: prompt },
+      { type: 'audio', data: audioBase64, mime_type: 'audio/wav' }
+    ]
   })
 }
 
-export function buildAudioFrame(pcm16: Int16Array): string {
-  const bytes = new Uint8Array(pcm16.buffer, pcm16.byteOffset, pcm16.byteLength)
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return JSON.stringify({
-    realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: btoa(binary) } }
-  })
-}
-
-export function buildStreamEndFrame(): string {
-  return JSON.stringify({ realtimeInput: { audioStreamEnd: true } })
-}
-
-interface ServerFrame {
-  serverContent?: {
-    inputTranscription?: { text?: string }
-    speechState?: string
-    turnComplete?: boolean
-  }
-  setupComplete?: unknown
-}
-
-function parseFrame(data: unknown): ServerFrame | null {
-  try {
-    if (typeof data === 'string') return JSON.parse(data) as ServerFrame
-    if (data instanceof Uint8Array) return JSON.parse(new TextDecoder().decode(data)) as ServerFrame
-    if (typeof data === 'object' && data !== null) return data as ServerFrame
-  } catch {
-    // Quadro inválido não derruba a sessão: o ditado continua com o que já veio.
-  }
-  return null
+interface RespostaGemini {
+  output_text?: unknown
+  error?: { message?: unknown }
 }
 
 /**
- * Só `inputTranscription` conta.
+ * Extrai o texto, ou explica o que veio no lugar.
  *
- * É a transcrição do que o usuário FALOU. O que o modelo eventualmente responde
- * viria noutro campo, e colar a resposta dele no documento da pessoa seria o
- * pior defeito possível deste motor.
+ * LANÇA em vez de devolver vazio: vazio conta como SUCESSO no serviço de
+ * transcrição, e uma resposta em formato inesperado viraria um ditado que some
+ * sem explicação e sem acionar o motor de reserva.
+ *
+ * A mensagem carrega um pedaço do corpo justamente porque este caminho nunca foi
+ * exercitado contra o servidor de verdade — se a forma divergir, o primeiro erro
+ * já diz em quê.
  */
-export function extractTranscript(frame: ServerFrame): string {
-  return frame.serverContent?.inputTranscription?.text ?? ''
+export function extractText(corpo: unknown): string {
+  if (typeof corpo !== 'object' || corpo === null) {
+    throw new Error('o Google respondeu num formato que não sei ler')
+  }
+
+  const resposta = corpo as RespostaGemini
+
+  if (resposta.error !== undefined) {
+    const mensagem = typeof resposta.error.message === 'string'
+      ? resposta.error.message
+      : 'erro sem descrição'
+    throw new Error(`o Google recusou: ${mensagem}`)
+  }
+
+  if (typeof resposta.output_text !== 'string') {
+    const amostra = JSON.stringify(corpo).slice(0, 200)
+    throw new Error(`a resposta do Google não trouxe "output_text" — veio: ${amostra}`)
+  }
+
+  return resposta.output_text.trim()
 }
 
-/** O sinal de que a fala acabou e não vem mais texto. */
-export function isSpeechFinished(frame: ServerFrame): boolean {
-  const content = frame.serverContent
-  if (content === undefined) return false
-  return content.speechState === 'NON_SPEECH' || content.turnComplete === true
+/** Base64 sem estourar a pilha: `btoa` sobre um spread de 14 MB derruba o processo. */
+function paraBase64(bytes: Uint8Array): string {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')
+}
+
+export function reasonForStatus(status: number, corpo: string, model: string): string {
+  if (status === 400) return `o Google recusou o pedido (400). ${corpo.slice(0, 160)}`
+  if (status === 401 || status === 403) {
+    return 'a chave da API foi recusada. Confira em Preferências → Transcrição.'
+  }
+  if (status === 404) {
+    return `o modelo "${model}" não foi encontrado — ele pode ter sido descontinuado.`
+  }
+  if (status === 429) return 'a cota gratuita do Google foi atingida. Ela volta amanhã.'
+  if (status >= 500) return `o Google está com problema (HTTP ${status}). Tente de novo.`
+  return `o Google respondeu HTTP ${status}`
 }
 
 export function createGeminiEngine(options: GeminiOptions = {}): EngineDefinition {
   const model = options.model ?? DEFAULT_MODEL
-  const openTimeoutMs = options.openTimeoutMs ?? DEFAULT_OPEN_TIMEOUT_MS
-  const finishTimeoutMs = options.finishTimeoutMs ?? DEFAULT_FINISH_TIMEOUT_MS
+  const endpoint = options.endpoint ?? ENDPOINT
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const doFetch = options.fetchImpl ?? fetch
 
-  function makeInstance(apiKey: string): StreamingEngine {
-    let socket: SocketLike | null = null
-    let transcript = ''
-    let finished: (() => void) | null = null
-    let failure: Error | null = null
+  function makeInstance(apiKey: string): BatchEngine {
+    async function transcribe(audio: Uint8Array, context: TranscribeContext): Promise<TranscriptionResult> {
+      if (apiKey.trim() === '') {
+        throw new Error('nenhuma chave da API foi cadastrada para o Google')
+      }
+      if (audio.byteLength > MAX_AUDIO_BYTES) {
+        // Falhar aqui, com a razão, em vez de mandar e receber um 400 que fala
+        // de bytes em vez de falar de duração.
+        throw new Error('este ditado é longo demais para o Google. O motor local não tem esse limite.')
+      }
 
-    async function open(_context: TranscribeContext): Promise<void> {
-      const factory = options.createSocket ?? defaultSocketFactory
-      const live = factory(`${ENDPOINT}?key=${encodeURIComponent(apiKey)}`)
-      socket = live
+      // AbortController e não só um timeout de fetch: sem abortar, um servidor
+      // que aceitou a conexão e travou deixaria o ditado pendurado para sempre.
+      const abort = new AbortController()
+      const timer = setTimeout(() => abort.abort(), timeoutMs)
 
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(
-          () => reject(new Error(`o Google não respondeu em ${Math.round(openTimeoutMs / 1000)}s`)),
-          openTimeoutMs
-        )
-
-        live.onopen = () => {
-          clearTimeout(timer)
-          live.send(buildSetupMessage(model))
-          resolve()
-        }
-        live.onerror = () => {
-          clearTimeout(timer)
-          const error = new Error('a conexão com o Google falhou')
-          failure = error
-          reject(error)
-        }
-        live.onmessage = (event) => {
-          const frame = parseFrame(event.data)
-          if (frame === null) return
-          transcript += extractTranscript(frame)
-          if (isSpeechFinished(frame)) finished?.()
-        }
-        live.onclose = () => {
-          // Fechar antes do fim da fala não é erro: é o que acontece quando o
-          // usuário conclui o ditado. Quem espera resolve pelo timeout.
-          finished?.()
-        }
-      })
-    }
-
-    function push(pcm16: Int16Array): void {
-      // Sem `await` e sem lançar: isto roda ~4x por segundo enquanto a pessoa
-      // fala. Um erro aqui não pode interromper a captação — o webm de segurança
-      // continua sendo gravado e o fallback local cobre.
       try {
-        socket?.send(buildAudioFrame(pcm16))
-      } catch {
-        /* quadro perdido: o ditado continua */
+        const resposta = await doFetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            // No CABEÇALHO, nunca na URL: chave em query string vaza em log de
+            // proxy, em histórico de navegação e em relatório de erro.
+            'x-goog-api-key': apiKey
+          },
+          body: buildRequestBody(model, paraBase64(audio), buildPrompt(context)),
+          signal: abort.signal
+        })
+
+        if (!resposta.ok) {
+          const corpo = await resposta.text().catch(() => '')
+          throw new Error(reasonForStatus(resposta.status, corpo, model))
+        }
+
+        return { text: extractText(await resposta.json()), engineId: GEMINI_ENGINE_ID }
+      } catch (thrown) {
+        if (thrown instanceof Error && thrown.name === 'AbortError') {
+          throw new Error(`o Google não respondeu em ${Math.round(timeoutMs / 1000)}s`)
+        }
+        throw thrown
+      } finally {
+        clearTimeout(timer)
       }
     }
 
-    async function close(): Promise<TranscriptionResult> {
-      if (failure !== null) throw failure
-      const live = socket
-      if (live === null) return { text: transcript.trim(), engineId: GEMINI_ENGINE_ID }
-
-      live.send(buildStreamEndFrame())
-
-      // Espera o sinal de fim, com teto. Sem o teto, um servidor que aceita o
-      // fim e nunca responde deixaria o ditado pendurado — e o usuário só veria
-      // o app parado.
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, finishTimeoutMs)
-        finished = () => {
-          clearTimeout(timer)
-          resolve()
-        }
-      })
-
-      return { text: transcript.trim(), engineId: GEMINI_ENGINE_ID }
-    }
-
-    async function dispose(): Promise<void> {
-      finished = null
-      try {
-        socket?.close()
-      } catch {
-        /* já fechado */
-      }
-      socket = null
-    }
-
-    return { mode: 'streaming', open, push, close, dispose }
+    return { mode: 'batch', transcribe }
   }
 
   return {
     id: GEMINI_ENGINE_ID,
     name: 'Google Gemini',
-    description: 'Responde quase na hora. Precisa de uma chave gratuita do Google.',
-    mode: 'streaming',
+    description: 'Responde mais rápido e erra menos. Precisa de uma chave gratuita do Google.',
+    mode: 'batch',
     leavesMachine: true,
     fields: [{
       key: 'apiKey',
@@ -230,10 +226,4 @@ export function createGeminiEngine(options: GeminiOptions = {}): EngineDefinitio
     fallback: 'local',
     create: (config) => makeInstance(config.apiKey ?? '')
   }
-}
-
-function defaultSocketFactory(url: string): SocketLike {
-  // `WebSocket` global existe no Node 22. Manter a criação aqui, e não no topo do
-  // módulo, evita que só importar este arquivo exija a API disponível.
-  return new WebSocket(url) as unknown as SocketLike
 }
