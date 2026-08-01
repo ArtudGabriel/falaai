@@ -87,6 +87,10 @@ export type SignalCommand =
   | { readonly type: 'processing' }
   | { readonly type: 'result'; readonly text: string; readonly pasted: boolean }
   | { readonly type: 'failed'; readonly reason: string }
+  /** Reunião pausada. A janela fica, mostrando que parou. */
+  | { readonly type: 'paused' }
+  /** Reunião retomada. Volta a gravar e a recortar. */
+  | { readonly type: 'resumed' }
   | { readonly type: 'close' }
 
 // ─────────────────────────────────────────────────────────────────────────────

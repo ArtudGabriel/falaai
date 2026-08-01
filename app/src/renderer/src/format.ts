@@ -124,3 +124,19 @@ export function bytesLabel(bytes: number): string {
   const casas = valor < 10 ? 1 : 0
   return `${valor.toFixed(casas).replace('.', ',')} ${unidades[unidade]}`
 }
+
+/**
+ * O FIM de um texto longo, para caber numa linha.
+ *
+ * Corta o começo e não o fim porque o uso é acompanhar uma transcrição em
+ * andamento: o que interessa é o que acabou de ser dito. Um `slice(0, n)`
+ * mostraria sempre as mesmas primeiras palavras enquanto o trecho cresce, e a
+ * tela pareceria travada.
+ */
+export function tailSummary(text: string, max = 60): string {
+  const limpo = text.trim()
+  if (limpo.length <= max) return limpo
+  // O reticências ocupa um caractere do orçamento — sem descontá-lo o resultado
+  // passaria do limite pedido.
+  return `…${limpo.slice(-(max - 1))}`
+}

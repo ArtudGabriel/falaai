@@ -119,9 +119,14 @@ export function createMeetingController(ports: MeetingPorts): MeetingController 
 
     submitChunk: (audio) => {
       const id = sessionId
-      // Trecho fora de reunião, ou durante a pausa: descartar em silêncio. O
-      // renderer pode ter um recorte em trânsito quando o Esc chega.
-      if (id === null || pausada) return
+      // Fora de reunião: descartar em silêncio.
+      //
+      // PAUSADA NÃO ENTRA NESTA GUARDA, e a primeira versão errava aqui. A pausa
+      // SOLTA o microfone — nada é capturado enquanto ela dura. Então um trecho
+      // que chega com a reunião pausada é necessariamente áudio de ANTES, o
+      // recorte parcial que o renderer manda justamente ao pausar. Descartá-lo
+      // jogaria fora até vinte segundos de fala de verdade.
+      if (id === null) return
 
       void (async () => {
         let resultado: TranscriptionOutcome

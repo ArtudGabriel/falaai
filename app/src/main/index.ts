@@ -164,8 +164,17 @@ app.whenReady().then(() => {
       }
       dictation.onCancel(snapshot, reason)
     },
-    onPause: (snapshot) => meeting.onPause(snapshot),
-    onResume: (snapshot) => meeting.onResume(snapshot)
+    onPause: (snapshot) => {
+      meeting.onPause(snapshot)
+      // A janela do sinal FICA na tela, mostrando que parou. Escondê-la deixaria
+      // a pessoa sem nenhuma pista de que a reunião pausou — e sem caminho de
+      // volta que não passe por abrir as Preferências.
+      signalWindow.send({ type: 'paused' })
+    },
+    onResume: (snapshot) => {
+      meeting.onResume(snapshot)
+      signalWindow.send({ type: 'resumed' })
+    }
   })
 
   // O helper de atalhos é criado depois do controlador porque ele precisa
@@ -411,11 +420,17 @@ app.whenReady().then(() => {
 
   // Sessão longa que ficou aberta: o app caiu no meio de uma reunião e os
   // trechos já transcritos estão no disco.
+  //
+  // Elas são FECHADAS aqui, no boot. Retomar é impossível — o áudio de uma
+  // reunião interrompida não existe mais — e deixá-las abertas as manteria fora
+  // da lista de Reuniões, que mostra as encerradas. O texto já transcrito seria
+  // preservado no banco e invisível na tela, que é o pior dos dois mundos.
   const recoverable = sessions.openSessions()
+  for (const aberta of recoverable) sessions.close(aberta.id, aberta.durationMs)
   if (recoverable.length > 0) {
     new Notification({
       title: 'Uma reunião ficou pela metade',
-      body: 'O Fala.AI guardou o que já tinha transcrito. Abra as Preferências para ver.'
+      body: 'O Fala.AI guardou o que já tinha transcrito. Está em Preferências → Reuniões.'
     }).show()
   }
 

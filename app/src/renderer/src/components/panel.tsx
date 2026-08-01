@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { HistorySection } from './sections/history-section'
+import { MeetingsSection } from './sections/meetings-section'
 import { VocabularySection } from './sections/vocabulary-section'
 import { EnginesSection } from './sections/engines-section'
 import { ShortcutsSection } from './sections/shortcuts-section'
@@ -14,6 +15,7 @@ import './panel.css'
 
 const SECTIONS = [
   { id: 'history', label: 'Histórico' },
+  { id: 'meetings', label: 'Reuniões' },
   { id: 'vocabulary', label: 'Vocabulário' },
   { id: 'engines', label: 'Transcrição' },
   { id: 'shortcuts', label: 'Atalhos' }
@@ -64,6 +66,7 @@ export function Panel() {
       <main className="panel-content">
         <div className="panel-inner">
           {section === 'history' && <HistorySection />}
+          {section === 'meetings' && <MeetingsSection />}
           {section === 'vocabulary' && <VocabularySection />}
           {section === 'engines' && <EnginesSection />}
           {section === 'shortcuts' && <ShortcutsSection />}

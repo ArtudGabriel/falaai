@@ -272,6 +272,7 @@ Fala.AI vive de mandar `Ctrl+V` para a janela de outro programa.
 | 5c | Transcrição local funcionando ponta a ponta | ✔ |
 | 6a | Captação em PCM cru (sem MediaRecorder, sem webm) | ✔ |
 | 6b | Modo reunião: motor, bandeja e persistência | ✔ |
+| 6c | Modo reunião: tela, pausa visível e recuperação | ✔ |
 
 Antes dela vieram: núcleo em TypeScript, camada de dados (7 tabelas), contrato de
 IPC e janela de Preferências.
@@ -302,6 +303,19 @@ Quatro decisões com teste e controle negativo:
   segundos; gravar tarde escreveria numa sessão já fechada.
 - **Trecho que chega durante a pausa não é transcrito.** O renderer pode ter um
   recorte em trânsito quando o Esc chega.
+
+**A pausa SOLTA o microfone.** Mantê-lo aberto acenderia o indicador do Windows
+durante uma pausa que pode durar meia hora, e acumularia 64 kB por segundo de áudio
+que ninguém usaria. Consequência que a primeira versão errou: como nada é capturado
+durante a pausa, um trecho que chega com a reunião pausada é necessariamente áudio de
+ANTES — o recorte parcial que o renderer manda ao pausar. Descartá-lo perderia até
+vinte segundos de fala de verdade.
+
+**A lista mostra só as encerradas.** Descartar é lógico, como todo model do projeto:
+uma reunião sem trecho continua no banco e apareceria como linha vazia. E a sessão que
+ficou aberta por uma queda é **fechada no boot** — retomar é impossível, o áudio não
+existe mais, e deixá-la aberta manteria o texto já transcrito preservado no banco e
+invisível na tela.
 
 `CHUNK_INTERVAL_MS` mora no **contrato**, não no controlador: o renderer precisa dela
 para saber quando cortar e o main para dizer ao motor quanto áudio o trecho

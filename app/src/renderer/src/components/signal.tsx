@@ -21,6 +21,8 @@ import './signal.css'
 export type SignalPhase =
   | 'idle'
   | 'recording'
+  /** Reunião pausada. Só existe no modo longo — no ditado curto o Esc descarta. */
+  | 'paused'
   | 'processing'
   | 'done'
   | 'error'
@@ -29,6 +31,8 @@ export type SignalPhase =
 export interface SignalActions {
   cancel?(): void
   finish?(): void
+  /** Só no modo reunião. */
+  resume?(): void
   copy?(text: string): void
   dismiss?(): void
   undo?(): void
@@ -120,6 +124,24 @@ interface BodyProps extends Required<Omit<SignalProps, 'analyser' | 'text' | 'pa
 
 function renderBody(props: BodyProps): JSX.Element | null {
   const { phase, analyser, session, text, pasted, reason, actions, reducedMotion } = props
+
+  if (phase === 'paused') {
+    // A ÚNICA pista de que a reunião parou, para quem não está com as
+    // Preferências abertas. Sem ela a janela continuaria mostrando uma onda —
+    // que em silêncio é uma linha reta, indistinguível de "ninguém falando
+    // agora". A pessoa só descobriria ao ver o texto faltando no fim.
+    return (
+      <div className="signal-card">
+        <div className="signal-text">
+          <div className="title">Reunião pausada</div>
+        </div>
+        <button type="button" className="signal-button" data-primary="true"
+          onMouseUp={() => actions.resume?.()}>
+          Retomar
+        </button>
+      </div>
+    )
+  }
 
   if (phase === 'recording' || phase === 'processing') {
     // Sem palavra nenhuma. A onda é toda a mensagem.

@@ -6,7 +6,8 @@ import {
   groupByDay,
   parseLocal,
   timeLabel,
-  bytesLabel
+  bytesLabel,
+  tailSummary
 } from '../../src/renderer/src/format'
 
 const HOJE = new Date(2026, 6, 28, 15, 0) // terça, 28/07/2026
@@ -138,5 +139,41 @@ describe('bytesLabel', () => {
   it('entrada inválida vira travessão, não NaN na tela', () => {
     expect(bytesLabel(Number.NaN)).toBe('—')
     expect(bytesLabel(-1)).toBe('—')
+  })
+})
+
+describe('tailSummary', () => {
+  it('texto curto passa inteiro', () => {
+    expect(tailSummary('bom dia')).toBe('bom dia')
+  })
+
+  it('corta o COMEÇO, não o fim', () => {
+    // O uso é acompanhar uma transcrição em andamento: interessa o que acabou de
+    // ser dito. Cortar o fim mostraria sempre as mesmas primeiras palavras
+    // enquanto o trecho cresce, e a tela pareceria travada.
+    const longo = 'a'.repeat(50) + 'PALAVRA FINAL'
+    const r = tailSummary(longo, 20)
+
+    expect(r.endsWith('PALAVRA FINAL')).toBe(true)
+    expect(r.startsWith('…')).toBe(true)
+  })
+
+  it('respeita o limite pedido, contando as reticências', () => {
+    // Sem descontar o caractere do reticências o resultado passaria do limite e
+    // quebraria a linha na tela.
+    expect(tailSummary('x'.repeat(200), 30)).toHaveLength(30)
+  })
+
+  it('espaço em volta não conta', () => {
+    expect(tailSummary('   bom dia   ')).toBe('bom dia')
+  })
+
+  it('texto exatamente no limite não ganha reticências', () => {
+    const exato = 'y'.repeat(60)
+    expect(tailSummary(exato, 60)).toBe(exato)
+  })
+
+  it('vazio continua vazio', () => {
+    expect(tailSummary('')).toBe('')
   })
 })

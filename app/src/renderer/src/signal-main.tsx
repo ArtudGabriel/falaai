@@ -17,6 +17,9 @@ import './styles/tokens.css'
 // quem descobre que o ditado acabou é o main, e sem avisar daqui o microfone
 // ficaria aberto para sempre.
 
+/** Só existe para o compilador reclamar de um comando não tratado. */
+function verificarExaustividade(_comando: never): void {}
+
 function SignalApp(): JSX.Element {
   const [phase, setPhase] = useState<SignalPhase>('idle')
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null)
@@ -156,6 +159,22 @@ function SignalApp(): JSX.Element {
           setPhase('cancelled')
           return
 
+        case 'paused':
+          // A pausa SOLTA o microfone. Manter a captação aberta acenderia o
+          // indicador do Windows durante uma pausa que pode durar meia hora — e
+          // acumularia 64 kB por segundo de áudio que ninguém vai usar.
+          //
+          // O recorte parcial vai junto: são segundos de fala de verdade, e
+          // descartá-los abriria um buraco no texto da reunião.
+          pararEEnviar()
+          setPhase('paused')
+          return
+
+        case 'resumed':
+          setPhase('recording')
+          void gravar()
+          return
+
         case 'close':
           soltar()
           setPhase('idle')
@@ -163,6 +182,13 @@ function SignalApp(): JSX.Element {
           setPasted(undefined)
           setReason(undefined)
           return
+
+        default:
+          // EXAUSTIVIDADE. Um comando novo no contrato que ninguém tratasse aqui
+          // seria ignorado em silêncio — o `switch` compila sem reclamar porque
+          // todo caso dá `return`. Esta linha faz o TypeScript recusar a
+          // compilação até o caso existir.
+          verificarExaustividade(command)
       }
     })
 
@@ -185,7 +211,8 @@ function SignalApp(): JSX.Element {
         finish: () => window.fala.signal.finish(),
         copy: (value) => { void navigator.clipboard.writeText(value) },
         dismiss: () => window.fala.signal.dismiss(),
-        undo: () => window.fala.signal.undo()
+        undo: () => window.fala.signal.undo(),
+        resume: () => { void window.fala.sessions.resumeMeeting() }
       }}
     />
   )

@@ -160,16 +160,18 @@ describe('os trechos', () => {
     expect(c.chamadas()).toBe(0)
   })
 
-  it('trecho que chega DURANTE a pausa não é transcrito', async () => {
-    // O renderer pode ter um recorte em trânsito quando o Esc chega.
+  it('trecho que chega com a reunião PAUSADA é gravado, não descartado', async () => {
+    // A pausa solta o microfone: nada é capturado enquanto ela dura. Um trecho
+    // que chega pausado é necessariamente áudio de ANTES — o recorte parcial que
+    // o renderer manda ao pausar. Descartá-lo perderia até vinte segundos de
+    // fala de verdade.
     const c = montar()
     c.ctrl.onStart(snapshot(0))
     c.ctrl.onPause(snapshot(10_000))
     c.ctrl.submitChunk(AUDIO)
     await c.assentar()
 
-    expect(c.chamadas()).toBe(0)
-    expect(c.gravados).toEqual([])
+    expect(c.gravados).toEqual([{ id: 10, text: 'trecho 0' }])
   })
 
   it('trecho que termina DEPOIS do encerramento não reabre a sessão', async () => {
